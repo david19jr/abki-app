@@ -1,0 +1,1012 @@
+import SwiftUI
+import SwiftData
+import LocalAuthentication
+import Charts
+
+struct SetupView: View {
+    @Bindable var userSettings: UserProfileSettings
+    let selectedMonthDate: Date
+    @Query private var revenueStreams: [RevenueStream]
+    @Query private var expenseStreams: [ExpenseStream]
+    
+    // Local presentation alerts
+    @State private var showingAuthAlert: Bool = false
+    @State private var authAlertMessage: String = ""
+    @State private var isCashStatusUnlocked: Bool = false
+    @State private var isEvaluatingBiometrics: Bool = false
+    @State private var cashStatusSnapshot: CashStatusSnapshot?
+    @State private var expenseBreakdownScope: ExpenseBreakdownScope = .thisMonth
+    @State private var showingLanguageAlert: Bool = false
+
+    private var expenseCategoryTotals: [ExpenseCategoryTotal] {
+        guard isCashStatusUnlocked else { return [] }
+        return ExpenseBreakdownMathEngine.categoryTotals(
+            expenses: expenseStreams,
+            scope: expenseBreakdownScope,
+            selectedMonth: selectedMonthDate
+        )
+    }
+
+    private var countryCurrencySelectionBinding: Binding<String> {
+        Binding(
+            get: {
+                CountryCurrencyCatalog.resolvedID(for: userSettings.selectedCurrencyCode)
+            },
+            set: { newID in
+                userSettings.selectedCurrencyCode = newID
+                if let match = CountryCurrencyCatalog.option(for: newID) {
+                    userSettings.selectedCurrencySymbol = match.symbol
+                }
+            }
+        )
+    }
+
+    private var darkModePreferenceBinding: Binding<String> {
+        Binding(
+            get: { userSettings.darkModePreference },
+            set: { userSettings.darkModePreference = $0 }
+        )
+    }
+
+    private var defaultLaunchScreenBinding: Binding<String> {
+        Binding(
+            get: { userSettings.defaultLaunchScreen },
+            set: { userSettings.defaultLaunchScreen = $0 }
+        )
+    }
+
+    private var themeIconName: String {
+        switch userSettings.resolvedDarkModePreference {
+        case .dark: "moon.stars.fill"
+        case .light: "sun.max.fill"
+        case .system: "circle.lefthalf.filled"
+        }
+    }
+
+    private var themeIconColor: Color {
+        switch userSettings.resolvedDarkModePreference {
+        case .dark: .purple
+        case .light: .orange
+        case .system: .blue
+        }
+    }
+
+    @ViewBuilder
+    private func preferenceCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(12)
+            .liquidGlassCard()
+    }
+    
+    var body: some View {
+        List {
+            // MARK: - 1. USER PROFILE & ACCOUNT BLOCK
+            Section(header: Text("setup.profile_auth")) {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.fill.badge.checkmark")
+                        .font(.system(size: 40))
+                        .foregroundColor(.blue)
+                    
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(userSettings.userName)
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                        Text(userSettings.userEmail.isEmpty ? "setup.local_profile" : LocalizedStringKey(userSettings.userEmail))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+                
+                Button(action: { triggerMockAuthFlow() }) {
+                    HStack {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                        Text(userSettings.userEmail.isEmpty ? "setup.link_account" : "setup.switch_account")
+                    }
+                    .font(.footnote)
+                    .fontWeight(.medium)
+                }
+            }
+            
+            // MARK: - 2. PREMIUM TRIAL SUBSCRIPTION STATE ENGINE
+            Section(header: Text("setup.subscription")) {
+                HStack {
+                    Image(systemName: "creditcard.and.123")
+                        .foregroundColor(.purple)
+                    Text("setup.premium_monthly")
+                    Spacer()
+                    Text("setup.premium_price")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                        .fontWeight(.bold)
+                }
+                
+                HStack {
+                    Image(systemName: "timer")
+                        .foregroundColor(userSettings.isTrialExpired ? .red : .green)
+                    Text("setup.account_status")
+                    Spacer()
+                    Text(userSettings.isSubscribed
+                        ? String(localized: "setup.active_subscriber")
+                        : (userSettings.isTrialExpired
+                            ? String(localized: "setup.trial_expired")
+                            : String(localized: "setup.trial_mode")))
+                        .font(.footnote)
+                        .fontWeight(.semibold)
+                        .foregroundColor(userSettings.isSubscribed || !userSettings.isTrialExpired ? .green : .red)
+                }
+                
+                if !userSettings.isSubscribed {
+                    Button(action: {
+                        userSettings.isSubscribed = true
+                        authAlertMessage = String(localized: "alert.premium_welcome")
+                        showingAuthAlert = true
+                    }) {
+                        Text(userSettings.isTrialExpired ? "setup.unlock_premium" : "setup.activate_premium")
+                            .font(.footnote)
+                            .fontWeight(.bold)
+                            .foregroundColor(.purple)
+                    }
+                }
+            }
+            
+            // MARK: - 3. MANDATORY SECURITY PROTOCOLS
+            Section(header: Text("setup.security")) {
+                preferenceCard {
+                    Toggle(isOn: $userSettings.isBiometricBootEnabled) {
+                        HStack {
+                            Image(systemName: "faceid")
+                                .foregroundColor(.blue)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("setup.biometrics_boot")
+                                    .font(.subheadline)
+                                Text("setup.biometrics_hint")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            // MARK: - 3b. SECURE FINANCIAL ANALYTICS (unified)
+            Section(header: Text("analytics.title")) {
+                SecureAnalyticsDashboard(
+                    userSettings: userSettings,
+                    isUnlocked: isCashStatusUnlocked,
+                    isAuthenticating: isEvaluatingBiometrics,
+                    snapshot: cashStatusSnapshot,
+                    savingsGoalPercentage: $userSettings.monthlySavingsGoalPercentage,
+                    expenseScope: $expenseBreakdownScope,
+                    categoryTotals: expenseCategoryTotals,
+                    expenseStreams: expenseStreams,
+                    revenueStreams: revenueStreams,
+                    selectedMonthDate: selectedMonthDate,
+                    onTapAuthenticate: { authenticateForCashStatus() },
+                    onSavingsChange: { refreshSecureAnalyticsIfUnlocked() }
+                )
+            }
+            .onDisappear {
+                isCashStatusUnlocked = false
+                cashStatusSnapshot = nil
+                expenseBreakdownScope = .thisMonth
+            }
+            
+            // MARK: - 4. REGIONAL LOCALIZATION VALUES
+            Section(header: Text("setup.global_prefs")) {
+                preferenceCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Image(systemName: "coloncurrencysign.circle")
+                                .foregroundColor(.orange)
+                            Text("setup.currency_context")
+                                .font(.subheadline)
+                            Spacer()
+                            Text(userSettings.selectedCurrencySymbol)
+                                .font(.subheadline)
+                                .fontWeight(.bold)
+                                .foregroundColor(.orange)
+                        }
+
+                        Picker(selection: countryCurrencySelectionBinding, label: Text("setup.currency_context")) {
+                            ForEach(CountryCurrencyCatalog.all) { option in
+                                Text("\(option.label) · \(option.symbol)")
+                                    .tag(option.id)
+                            }
+                        }
+                        .labelsHidden()
+                        .onAppear {
+                            persistCanonicalCurrencySelectionIfNeeded()
+                        }
+                        .onChange(of: userSettings.selectedCurrencyCode) { _, _ in
+                            persistCanonicalCurrencySelectionIfNeeded()
+                        }
+                    }
+                }
+
+                preferenceCard {
+                    Button(action: { showingLanguageAlert = true }) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "globe")
+                                .foregroundColor(.blue)
+                                .font(.title3)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("setup.app_language")
+                                    .font(.subheadline)
+                                    .foregroundColor(.primary)
+                                Text("setup.language_options")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                preferenceCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Image(systemName: themeIconName)
+                                .foregroundColor(themeIconColor)
+                            Text("setup.appearance")
+                                .font(.subheadline)
+                        }
+
+                        Picker(selection: darkModePreferenceBinding, label: Text("setup.appearance")) {
+                            ForEach(DarkModePreference.allCases) { option in
+                                Text(option.localizedTitle).tag(option.rawValue)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                }
+
+                preferenceCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Image(systemName: "arrow.triangle.branch")
+                                .foregroundColor(.teal)
+                            Text("setup.default_launch_screen")
+                                .font(.subheadline)
+                        }
+
+                        Picker(selection: defaultLaunchScreenBinding, label: Text("setup.default_launch_screen")) {
+                            ForEach(DefaultLaunchScreen.allCases) { option in
+                                Text(option.localizedTitle).tag(option.rawValue)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                }
+
+                preferenceCard {
+                    Toggle(isOn: $userSettings.isHapticFeedbackEnabled) {
+                        HStack {
+                            Image(systemName: "waveform.path")
+                                .foregroundColor(.indigo)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("setup.haptic_feedback")
+                                    .font(.subheadline)
+                                Text("setup.haptic_feedback_hint")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            // MARK: - 5. DATA MANAGEMENT
+            Section(header: Text("setup.data_management")) {
+                preferenceCard {
+                    Button(action: { exportFinancialLedger() }) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "square.and.arrow.up")
+                                .foregroundColor(.blue)
+                                .font(.title3)
+
+                            Text("setup.export_ledger_csv")
+                                .font(.subheadline)
+                                .foregroundColor(.primary)
+
+                            Spacer()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+        .listStyle(.insetGrouped)
+        .scrollIndicators(.visible)
+        .contentShape(Rectangle())
+        .onChange(of: userSettings.darkModePreference) { _, _ in
+            HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+        }
+        .onChange(of: userSettings.defaultLaunchScreen) { _, _ in
+            HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+        }
+        .onChange(of: userSettings.selectedCurrencyCode) { _, _ in
+            HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+        }
+        .alert(isPresented: $showingAuthAlert) {
+            Alert(title: Text("alert.system_title"), message: Text(authAlertMessage), dismissButton: .default(Text("alert.dismiss")))
+        }
+        .alert("alert.language_title", isPresented: $showingLanguageAlert) {
+            Button("alert.open_settings") {
+                openSystemLanguageSettings()
+            }
+            Button("alert.cancel", role: .cancel) { }
+        } message: {
+            Text("alert.language_message")
+        }
+    }
+    
+    // MARK: - Simulated Federated Verification Sign-In Method
+    private func triggerMockAuthFlow() {
+        userSettings.userName = "Alex Pro"
+        userSettings.userEmail = "alex.pro@budgetkiller.com"
+        authAlertMessage = String(localized: "alert.account_linked")
+        showingAuthAlert = true
+    }
+
+    private func exportFinancialLedger() {
+        HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+
+        let csv = LedgerCSVExportEngine.generateLedgerCSV(
+            profile: userSettings,
+            revenueStreams: revenueStreams,
+            expenseStreams: expenseStreams
+        )
+
+        do {
+            let fileURL = try LedgerCSVExportEngine.writeTemporaryCSVFile(csv: csv)
+            ShareSheetPresenter.present(activityItems: [fileURL])
+        } catch {
+            authAlertMessage = String(localized: "setup.export_failed")
+            showingAuthAlert = true
+        }
+    }
+
+    private func authenticateForCashStatus() {
+        guard !isEvaluatingBiometrics else { return }
+
+        if isCashStatusUnlocked {
+            isCashStatusUnlocked = false
+            cashStatusSnapshot = nil
+            return
+        }
+
+        let context = LAContext()
+        var error: NSError?
+
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            authAlertMessage = String(localized: "alert.biometrics_unavailable")
+            showingAuthAlert = true
+            isCashStatusUnlocked = false
+            return
+        }
+
+        isEvaluatingBiometrics = true
+
+        context.evaluatePolicy(
+            .deviceOwnerAuthentication,
+            localizedReason: String(localized: "auth.unlock_reason")
+        ) { success, _ in
+            DispatchQueue.main.async {
+                isEvaluatingBiometrics = false
+                isCashStatusUnlocked = success
+                if success {
+                    HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
+                    refreshSecureAnalyticsIfUnlocked()
+                } else {
+                    cashStatusSnapshot = nil
+                }
+            }
+        }
+    }
+
+    private func refreshSecureAnalyticsIfUnlocked() {
+        guard isCashStatusUnlocked else { return }
+        cashStatusSnapshot = CashStatusMathEngine.calculate(
+            revenues: revenueStreams,
+            expenses: expenseStreams,
+            savingsGoalPercentage: userSettings.monthlySavingsGoalPercentage
+        )
+    }
+
+    private func persistCanonicalCurrencySelectionIfNeeded() {
+        let canonical = CountryCurrencyCatalog.canonicalize(
+            storedID: userSettings.selectedCurrencyCode,
+            symbol: userSettings.selectedCurrencySymbol
+        )
+        userSettings.selectedCurrencyCode = canonical.id
+        userSettings.selectedCurrencySymbol = canonical.symbol
+    }
+
+    private func openSystemLanguageSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+}
+
+private struct BudgetTrafficStyle {
+    let color: Color
+    let arrow: String
+
+    private static let coral = Color(red: 0.9, green: 0.35, blue: 0.3)
+    private static let vibrantGreen = Color(red: 0.0, green: 0.78, blue: 0.42)
+
+    static let noTarget = BudgetTrafficStyle(color: .secondary, arrow: " ↔ N/A")
+
+    static func evaluateExpense(spent: Double, target: Double) -> BudgetTrafficStyle {
+        guard target > 0 else { return noTarget }
+        let ratio = spent / target
+        if ratio <= 0.8 {
+            return BudgetTrafficStyle(color: .secondary, arrow: " ↔")
+        }
+        if ratio <= 1.1 {
+            return BudgetTrafficStyle(color: .green, arrow: " ↑")
+        }
+        return BudgetTrafficStyle(color: coral, arrow: " ↑")
+    }
+
+    static func evaluateIncome(earned: Double, target: Double) -> BudgetTrafficStyle {
+        guard target > 0 else { return noTarget }
+        let ratio = earned / target
+        if ratio < 0.8 {
+            return BudgetTrafficStyle(color: coral, arrow: " ↓")
+        }
+        if ratio <= 1.1 {
+            let arrow = ratio >= 1.0 ? " ↑" : " ↔"
+            return BudgetTrafficStyle(color: .green, arrow: arrow)
+        }
+        return BudgetTrafficStyle(color: vibrantGreen, arrow: " ↑")
+    }
+}
+
+private enum CashStatusChartMode: String, CaseIterable, Identifiable {
+    case cashAllocation = "Cash Allocation"
+    case incomeTypes = "Income Types"
+
+    var id: String { rawValue }
+}
+
+private enum TrendAnalyticsSelection: Identifiable {
+    case expense(ExpenseCategory)
+    case revenue(RevenueSourceType)
+
+    var id: String {
+        switch self {
+        case .expense(let category):
+            return "expense-\(category.rawValue)"
+        case .revenue(let source):
+            return "revenue-\(source.rawValue)"
+        }
+    }
+}
+
+private enum BudgetStatusKind {
+    case expense
+    case income
+}
+
+private struct CashAllocationSlice: Identifiable {
+    let id: String
+    let label: LocalizedStringKey
+    let amount: Double
+    let color: Color
+}
+
+private struct ExpenseCategoryChartSlice: Identifiable {
+    let id: String
+    let category: ExpenseCategory
+    let label: String
+    let amount: Double
+    let color: Color
+}
+
+private struct RevenueSourceChartSlice: Identifiable {
+    let id: String
+    let source: RevenueSourceType
+    let label: String
+    let amount: Double
+    let color: Color
+}
+
+private struct SecureAnalyticsDashboard: View {
+    @Bindable var userSettings: UserProfileSettings
+    let isUnlocked: Bool
+    let isAuthenticating: Bool
+    let snapshot: CashStatusSnapshot?
+    @Binding var savingsGoalPercentage: Double
+    @Binding var expenseScope: ExpenseBreakdownScope
+    let categoryTotals: [ExpenseCategoryTotal]
+    let expenseStreams: [ExpenseStream]
+    let revenueStreams: [RevenueStream]
+    let selectedMonthDate: Date
+    let onTapAuthenticate: () -> Void
+    let onSavingsChange: () -> Void
+
+    @State private var showingBudgetTargetsSheet = false
+    @State private var selectedTrend: TrendAnalyticsSelection?
+    @State private var cashStatusChartMode: CashStatusChartMode = .cashAllocation
+
+    private let statusCapsuleWidth: CGFloat = 130
+
+    private var expenseChartSlices: [ExpenseCategoryChartSlice] {
+        categoryTotals.map { total in
+            ExpenseCategoryChartSlice(
+                id: total.id,
+                category: total.category,
+                label: total.label,
+                amount: total.amount,
+                color: categoryColor(total.category)
+            )
+        }
+    }
+
+    private var revenueSourceTotals: [RevenueSourceTotal] {
+        RevenueBreakdownMathEngine.sourceTotals(
+            revenues: revenueStreams,
+            selectedMonth: selectedMonthDate
+        )
+    }
+
+    private var incomeChartSlices: [RevenueSourceChartSlice] {
+        revenueSourceTotals.map { total in
+            RevenueSourceChartSlice(
+                id: total.id,
+                source: total.source,
+                label: total.label,
+                amount: total.amount,
+                color: revenueSourceColor(total.source)
+            )
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            VStack(alignment: .leading, spacing: 8) {
+                if isUnlocked, let snapshot {
+                    cashStatusSection(snapshot: snapshot)
+
+                    Divider().padding(.vertical, 4)
+
+                    savingsSliderSection
+
+                    Divider().padding(.vertical, 4)
+
+                    expenseBreakdownSection
+                } else {
+                    lockedPlaceholder
+                }
+            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground))
+            .cornerRadius(12)
+            .blur(radius: isUnlocked ? 0 : 8)
+            .overlay {
+                if !isUnlocked {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(.ultraThinMaterial)
+                }
+            }
+
+            if !isUnlocked {
+                Button(action: onTapAuthenticate) {
+                    VStack(spacing: 6) {
+                        Image(systemName: isAuthenticating ? "hourglass" : "faceid")
+                            .font(.title2)
+                        Text(isAuthenticating ? "analytics.authenticating" : "analytics.unlock_prompt")
+                            .font(.footnote)
+                            .fontWeight(.medium)
+                            .multilineTextAlignment(.center)
+                    }
+                    .foregroundColor(.primary)
+                    .padding()
+                }
+                .buttonStyle(.plain)
+                .disabled(isAuthenticating)
+            }
+        }
+        .accessibilityLabel("analytics.title")
+        .accessibilityHint(isUnlocked ? "analytics.unlocked_hint" : "analytics.locked_hint")
+        .sheet(isPresented: $showingBudgetTargetsSheet) {
+            AdvancedBudgetTargetsSheet(userSettings: userSettings)
+        }
+        .sheet(item: $selectedTrend) { selection in
+            Group {
+                switch selection {
+                case .expense(let category):
+                    CategoryTrendAnalyticsSheet(
+                        highlightedCategory: category,
+                        expenseStreams: expenseStreams,
+                        revenueStreams: revenueStreams,
+                        userSettings: userSettings,
+                        throughMonth: selectedMonthDate
+                    )
+                case .revenue(let source):
+                    CategoryTrendAnalyticsSheet(
+                        highlightedRevenueSource: source,
+                        expenseStreams: expenseStreams,
+                        revenueStreams: revenueStreams,
+                        userSettings: userSettings,
+                        throughMonth: selectedMonthDate
+                    )
+                }
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var lockedPlaceholder: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("████████")
+                .font(.title3)
+                .fontWeight(.bold)
+            Text("████████████████████")
+                .font(.caption)
+            Text("████████████████")
+                .font(.caption)
+        }
+    }
+
+    @ViewBuilder
+    private func cashStatusSection(snapshot: CashStatusSnapshot) -> some View {
+        HStack {
+            Image(systemName: "lock.shield.fill")
+                .foregroundColor(.green)
+            Text("analytics.cash_status")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+            Spacer()
+            Image(systemName: "checkmark.seal.fill")
+                .foregroundColor(.green)
+        }
+
+        Picker("Cash Status View", selection: $cashStatusChartMode) {
+            ForEach(CashStatusChartMode.allCases) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: cashStatusChartMode) { _, _ in
+            HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+        }
+
+        if cashStatusChartMode == .cashAllocation {
+            cashAllocationContent(snapshot: snapshot)
+        } else {
+            incomeTypesContent
+        }
+    }
+
+    @ViewBuilder
+    private func cashAllocationContent(snapshot: CashStatusSnapshot) -> some View {
+        let slices = cashChartSlices(from: snapshot)
+
+        if slices.isEmpty {
+            Text("analytics.no_chart_data")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+        } else {
+            Chart(slices) { slice in
+                SectorMark(
+                    angle: .value("Amount", slice.amount),
+                    innerRadius: .ratio(0.58),
+                    angularInset: 1.5
+                )
+                .foregroundStyle(slice.color)
+                .cornerRadius(4)
+            }
+            .chartLegend(.hidden)
+            .frame(height: 150)
+        }
+
+        cashRow(
+            title: "analytics.liquid_cash",
+            amount: snapshot.totalLiquidCash,
+            color: snapshot.totalLiquidCash >= 0 ? .green : .red
+        )
+        cashRow(
+            title: "analytics.tax_reserves",
+            amount: snapshot.accumulatedTaxReserves,
+            color: .orange
+        )
+        cashRow(
+            title: "analytics.savings",
+            amount: snapshot.accumulatedSavings,
+            color: .blue
+        )
+    }
+
+    @ViewBuilder
+    private var incomeTypesContent: some View {
+        if incomeChartSlices.isEmpty {
+            Text("analytics.no_revenue_data")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 4)
+        } else {
+            Chart(incomeChartSlices) { slice in
+                SectorMark(
+                    angle: .value("Amount", slice.amount),
+                    innerRadius: .ratio(0.58),
+                    angularInset: 1.5
+                )
+                .foregroundStyle(slice.color)
+                .cornerRadius(4)
+            }
+            .chartLegend(.hidden)
+            .frame(height: 150)
+
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(incomeChartSlices) { slice in
+                    Button(action: { selectedTrend = .revenue(slice.source) }) {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(slice.color)
+                                .frame(width: 8, height: 8)
+                            Text(slice.label)
+                                .font(.caption2)
+                                .foregroundColor(.primary)
+                            Spacer()
+                            budgetStatusLabel(
+                                amount: slice.amount,
+                                target: userSettings.revenueBudgetTarget(for: slice.source),
+                                kind: .income,
+                                fallbackColor: slice.color
+                            )
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundColor(.secondary.opacity(0.6))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var savingsSliderSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "target")
+                    .foregroundColor(.green)
+                Text("analytics.savings_allocation")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                Spacer()
+                Text(String(format: "%.0f%%", savingsGoalPercentage * 100))
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(.green)
+            }
+
+            Slider(value: $savingsGoalPercentage, in: 0.0...0.50, step: 0.05)
+                .tint(.green)
+                .onChange(of: savingsGoalPercentage) { _, _ in
+                    onSavingsChange()
+                }
+
+            Toggle(isOn: $userSettings.isAdvancedSavingsEnabled) {
+                Text("Advanced Savings")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+            }
+            .tint(.purple)
+            .onChange(of: userSettings.isAdvancedSavingsEnabled) { _, enabled in
+                if enabled {
+                    showingBudgetTargetsSheet = true
+                }
+            }
+
+            if userSettings.isAdvancedSavingsEnabled {
+                Button(action: { showingBudgetTargetsSheet = true }) {
+                    Label("Edit Category Targets", systemImage: "slider.horizontal.3")
+                        .font(.caption)
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.purple)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var expenseBreakdownSection: some View {
+        HStack {
+            Image(systemName: "chart.pie.fill")
+                .foregroundColor(.purple)
+            Text("analytics.expense_breakdown")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+            Spacer()
+        }
+
+        Picker("picker.expense_scope", selection: $expenseScope) {
+            ForEach(ExpenseBreakdownScope.allCases) { option in
+                Text(option.localizedTitle).tag(option)
+            }
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: expenseScope) { _, _ in
+            HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+        }
+
+        if expenseChartSlices.isEmpty {
+            Text("analytics.no_expense_data")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 4)
+        } else {
+            Chart(expenseChartSlices) { slice in
+                SectorMark(
+                    angle: .value("Amount", slice.amount),
+                    innerRadius: .ratio(0.58),
+                    angularInset: 1.5
+                )
+                .foregroundStyle(slice.color)
+                .cornerRadius(4)
+            }
+            .chartLegend(.hidden)
+            .frame(height: 150)
+
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(expenseChartSlices) { slice in
+                    Button(action: { selectedTrend = .expense(slice.category) }) {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(slice.color)
+                                .frame(width: 8, height: 8)
+                            Text(slice.label)
+                                .font(.caption2)
+                                .foregroundColor(.primary)
+                            Spacer()
+                            budgetStatusLabel(
+                                amount: slice.amount,
+                                target: userSettings.budgetTarget(for: slice.category),
+                                kind: .expense,
+                                fallbackColor: slice.color
+                            )
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundColor(.secondary.opacity(0.6))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func budgetStatusLabel(
+        amount: Double,
+        target: Double,
+        kind: BudgetStatusKind,
+        fallbackColor: Color
+    ) -> some View {
+        let shouldEvaluate = userSettings.isAdvancedSavingsEnabled
+            && (kind == .income || expenseScope == .thisMonth)
+
+        if shouldEvaluate {
+            let traffic: BudgetTrafficStyle = switch kind {
+            case .expense:
+                BudgetTrafficStyle.evaluateExpense(spent: amount, target: target)
+            case .income:
+                BudgetTrafficStyle.evaluateIncome(earned: amount, target: target)
+            }
+
+            Text("\(formatAmount(amount))\(traffic.arrow)")
+                .font(.caption2)
+                .fontWeight(.semibold)
+                .multilineTextAlignment(.trailing)
+                .foregroundColor(traffic.color)
+                .frame(width: statusCapsuleWidth, alignment: .trailing)
+        } else {
+            Text(formatAmount(amount))
+                .font(.caption2)
+                .fontWeight(.semibold)
+                .multilineTextAlignment(.trailing)
+                .foregroundColor(fallbackColor)
+                .frame(width: statusCapsuleWidth, alignment: .trailing)
+        }
+    }
+
+    private func cashRow(title: LocalizedStringKey, amount: Double, color: Color) -> some View {
+        HStack {
+            Text(title)
+                .font(.caption2)
+                .foregroundColor(.secondary)
+            Spacer()
+            Text(formatAmount(amount))
+                .font(.caption)
+                .fontWeight(.bold)
+                .foregroundColor(color)
+        }
+    }
+
+    private func cashChartSlices(from snapshot: CashStatusSnapshot) -> [CashAllocationSlice] {
+        [
+            CashAllocationSlice(
+                id: "liquid",
+                label: "analytics.liquid_cash",
+                amount: max(0, snapshot.totalLiquidCash),
+                color: .green
+            ),
+            CashAllocationSlice(
+                id: "tax",
+                label: "analytics.tax_reserves",
+                amount: max(0, snapshot.accumulatedTaxReserves),
+                color: .orange
+            ),
+            CashAllocationSlice(
+                id: "savings",
+                label: "analytics.savings",
+                amount: max(0, snapshot.accumulatedSavings),
+                color: .blue
+            ),
+        ]
+        .filter { $0.amount > 0 }
+    }
+
+    private func categoryColor(_ category: ExpenseCategory) -> Color {
+        switch category {
+        case .housing: return .purple
+        case .transport: return .blue
+        case .food: return .orange
+        case .utilities: return .yellow
+        case .entertainment: return .pink
+        case .misc: return .gray
+        }
+    }
+
+    private func revenueSourceColor(_ source: RevenueSourceType) -> Color {
+        switch source {
+        case .salary: return .green
+        case .freelance: return .teal
+        case .realEstate: return .indigo
+        case .dividends: return .mint
+        case .misc: return .gray
+        }
+    }
+
+    private func formatAmount(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = userSettings.selectedCurrencySymbol
+        return formatter.string(from: NSNumber(value: value))
+            ?? "\(userSettings.selectedCurrencySymbol)\(String(format: "%.2f", value))"
+    }
+}
+
+#Preview {
+    @MainActor in
+    SetupView(
+        userSettings: PreviewModelContainer.defaultSettings,
+        selectedMonthDate: Date()
+    )
+        .modelContainer(PreviewModelContainer.shared)
+}

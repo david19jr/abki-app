@@ -1,0 +1,2866 @@
+import SwiftUI
+import SwiftData
+import Combine
+import AVFoundation
+import Speech
+import LocalAuthentication
+
+// MARK: - Local Chat Message Schema
+
+enum ChatBubbleTone {
+    case user
+    case assistantStandard
+    case incomeConfirmation
+    case expenseConfirmation
+    case warning
+}
+
+struct ChatMessage: Identifiable {
+    let id = UUID()
+    let isUser: Bool
+    let text: String
+    var tone: ChatBubbleTone
+    let timestamp: Date = Date()
+
+    init(isUser: Bool, text: String, tone: ChatBubbleTone? = nil, isWarning: Bool = false) {
+        self.isUser = isUser
+        self.text = text
+        if let tone {
+            self.tone = tone
+        } else if isUser {
+            self.tone = .user
+        } else {
+            self.tone = Self.resolveAssistantTone(text: text, isWarning: isWarning)
+        }
+    }
+
+    private static func resolveAssistantTone(text: String, isWarning: Bool) -> ChatBubbleTone {
+        if isWarning { return .warning }
+        if text.hasPrefix("Logged ") {
+            if text.contains(" from ") { return .incomeConfirmation }
+            if text.contains(" to ") { return .expenseConfirmation }
+        }
+        if text.contains("🔒")
+            || text.localizedCaseInsensitiveContains("access denied")
+            || text.hasPrefix("Pending entries:")
+        {
+            return .warning
+        }
+        return .assistantStandard
+    }
+
+    static func toneForConfirmation(_ text: String) -> ChatBubbleTone {
+        if text.contains(" from ") { return .incomeConfirmation }
+        if text.contains(" to ") { return .expenseConfirmation }
+        return .assistantStandard
+    }
+}
+
+// MARK: - Pending Conversation Memory State
+
+enum AIFollowUpContext: Equatable {
+    case none
+    case awaitingCadence(partial: AssistantPartialEntry)
+    case awaitingRevenueSource(
+        amount: Double,
+        cadence: CashCadence,
+        frequency: RecurrenceFrequency,
+        sourcePhrase: String
+    )
+    case awaitingExpenseSubcategory(
+        category: ExpenseCategory,
+        amount: Double,
+        cadence: CashCadence,
+        frequency: RecurrenceFrequency,
+        sourcePhrase: String
+    )
+}
+
+enum AssistantPartialEntry: Equatable {
+    case expense(amount: Double, subcategory: ExpenseSubCategory?, sourcePhrase: String)
+    case revenue(amount: Double, source: RevenueSourceType?, sourcePhrase: String)
+}
+
+struct PendingEntry: Identifiable, Equatable {
+    let id: UUID
+    var sourcePhrase: String
+    var labelHint: String
+    var partial: AssistantPartialEntry?
+    var expenseCategory: ExpenseCategory?
+    var amount: Double?
+    var cadence: CashCadence?
+    var frequency: RecurrenceFrequency?
+    var revenueSource: RevenueSourceType?
+    var missingKind: PendingMissingKind
+
+    enum PendingMissingKind: Equatable {
+        case cadence
+        case amount
+        case revenueSource
+        case expenseSubcategory
+        case unrecognized
+    }
+
+    init(
+        id: UUID = UUID(),
+        sourcePhrase: String,
+        labelHint: String,
+        partial: AssistantPartialEntry? = nil,
+        expenseCategory: ExpenseCategory? = nil,
+        amount: Double? = nil,
+        cadence: CashCadence? = nil,
+        frequency: RecurrenceFrequency? = nil,
+        revenueSource: RevenueSourceType? = nil,
+        missingKind: PendingMissingKind
+    ) {
+        self.id = id
+        self.sourcePhrase = sourcePhrase
+        self.labelHint = labelHint
+        self.partial = partial
+        self.expenseCategory = expenseCategory
+        self.amount = amount
+        self.cadence = cadence
+        self.frequency = frequency
+        self.revenueSource = revenueSource
+        self.missingKind = missingKind
+    }
+
+    var warningLine: String {
+        switch missingKind {
+        case .cadence:
+            return "\"\(sourcePhrase)\" — missing cadence for \(labelHint). Specify recurring, monthly, weekly, or one-time."
+        case .amount:
+            return "\"\(sourcePhrase)\" — missing amount."
+        case .revenueSource:
+            return "\"\(sourcePhrase)\" — missing income source type."
+        case .expenseSubcategory:
+            return "\"\(sourcePhrase)\" — missing expense subcategory for \(labelHint)."
+        case .unrecognized:
+            return "\"\(sourcePhrase)\" — could not identify a budget entry."
+        }
+    }
+}
+
+private enum VaultPanelMode: String, CaseIterable, Identifiable {
+    case assistant = "Assistant"
+    case vaultRecords = "Vault Records"
+
+    var id: String { rawValue }
+}
+
+private struct VaultLedgerEntry: Identifiable {
+    let id: String
+    let amount: Double
+    let isIncome: Bool
+    let categoryName: String
+    let timestamp: Date
+    let sourcePhrase: String
+}
+
+// MARK: - NLP Engine
+
+private enum AssistantCommitAction {
+    case expense(
+        amount: Double,
+        subcategory: ExpenseSubCategory,
+        cadence: CashCadence,
+        frequency: RecurrenceFrequency,
+        sourcePhrase: String
+    )
+    case revenue(
+        amount: Double,
+        source: RevenueSourceType,
+        cadence: CashCadence,
+        frequency: RecurrenceFrequency,
+        sourcePhrase: String
+    )
+}
+
+private enum AssistantPrimaryIntent {
+    case inquiryBreakdown
+    case runwayHealth
+    case categoryStatus
+    case logger
+    case offTopic
+}
+
+private enum SecureQueryRoute {
+    case streamBreakdown(queryText: String)
+    case runway(queryText: String)
+    case categoryStatus(queryText: String)
+}
+
+private enum StreamBreakdownFocus {
+    case revenue
+    case expense
+    case both
+}
+
+private struct AssistantBatchResult {
+    var commits: [AssistantCommitAction] = []
+    var confirmations: [String] = []
+    var warnings: [String] = []
+    var pendingEntries: [PendingEntry] = []
+    var followUpQuestion: String?
+    var followUpContext: AIFollowUpContext = .none
+    var statusReports: [String] = []
+    var pendingSecureQuery: SecureQueryRoute?
+    var offTopicKind: AssistantOffTopicKind = .none
+}
+
+private enum AssistantOffTopicKind {
+    case none
+    case softRedirect
+    case guardrail
+}
+
+private struct AssistantNLPEngine {
+
+    private static let guardrailMessage =
+        "I am programmed exclusively to help you manage your budget. Let me know when you have an entry to log or a budget status to check."
+
+    private static let oneTimeDefaultSubcategories: Set<ExpenseSubCategory> = [
+        .homeRepair, .gasFuel, .uberRideshare, .carMaintenance, .groceries, .movieNight,
+        .coffeeRun, .restaurantDinner, .fastFood, .emergencyCash, .oneOffGift,
+        .uncategorizedBlock
+    ]
+
+    private static let cadenceRequiredExpenseSubcategories: Set<ExpenseSubCategory> = [
+        .rentPayout, .mortgage, .propertyTax, .carInsurance, .busTrainPass,
+        .netflixStreaming, .spotify, .gymMembership,
+        .electricBill, .waterUtility, .internetPlan, .phoneBill
+    ]
+
+    private static let subCategoryAliases: [ExpenseSubCategory: [String]] = [
+        .rentPayout: ["rent payout", "rent"],
+        .homeRepair: ["home repair", "home fix", "house repair"],
+        .mortgage: ["mortgage"],
+        .propertyTax: ["property tax"],
+        .gasFuel: ["gas fuel", "gas", "fuel", "pump"],
+        .uberRideshare: ["uber", "rideshare", "lyft", "uber/rideshare"],
+        .carInsurance: ["car insurance", "insurance", "auto insurance"],
+        .carMaintenance: [
+            "vehicle maintenance", "car maintenance", "car repair", "car repairs",
+            "auto repair", "auto repairs", "car fix", "mechanic", "tires", "tyres",
+            "oil change", "brake repair", "auto shop"
+        ],
+        .busTrainPass: ["bus/train pass", "bus pass", "train pass", "transit pass"],
+        .coffeeRun: ["coffee run", "coffee"],
+        .groceries: ["groceries", "grocery"],
+        .restaurantDinner: ["restaurant dinner", "restaurant", "dinner"],
+        .fastFood: ["fast food"],
+        .electricBill: ["electric bill", "electric"],
+        .waterUtility: ["water utility", "water bill", "water"],
+        .internetPlan: ["internet plan", "internet"],
+        .phoneBill: ["phone bill", "phone"],
+        .netflixStreaming: ["netflix/streaming", "netflix", "streaming"],
+        .spotify: ["spotify"],
+        .gymMembership: ["gym membership", "gym"],
+        .movieNight: ["movie night", "movie", "movies"],
+        .emergencyCash: ["emergency cash"],
+        .oneOffGift: ["one-off gift", "gift"],
+        .uncategorizedBlock: ["uncategorized", "misc expense"]
+    ]
+
+    private static let revenueSourceAliases: [RevenueSourceType: [String]] = [
+        .salary: ["salary", "primary salary", "paycheck", "wage", "wages"],
+        .freelance: ["freelance", "freelance project", "project payout", "contract"],
+        .realEstate: ["real estate", "real estate rent", "rent income", "rent payout income"],
+        .dividends: ["dividend", "dividends", "dividend cash"],
+        .misc: ["miscellaneous income", "misc income"]
+    ]
+
+    private static let masterIncomeFallbackKeywords: [String] = [
+        "got paid", "earned", "received money", "received payment", "received a payment",
+        "money received", "got money", "payment received", "was paid", "pay received",
+        "was given", "collected", "that i was owed", "i was owed"
+    ]
+
+    private static let inflowVerbPatterns: [String] = [
+        #"\bgot\b"#,
+        #"was given"#,
+        #"was paid"#,
+        #"\bcollected\b"#,
+        #"\breceived\b"#
+    ]
+
+    private static let financialInquiryMarkers: [String] = [
+        "how much", "how am i", "how are we", "total", "budget", "status",
+        "am i over", "over budget", "under budget", "on target", "balance",
+        "doing on", "spent on", "spending on", "earned on", "income from",
+        "how much have i spent", "how much did i spend", "budget status",
+        "out of my target", "budget health", "category total",
+        "expense total", "expense totals", "total expenses", "income total",
+        "income position", "income positions", "total income", "spending total"
+    ]
+
+    private static let monthNameTokens: [(String, Int)] = [
+        ("january", 1), ("jan", 1),
+        ("february", 2), ("feb", 2),
+        ("march", 3), ("mar", 3),
+        ("april", 4), ("apr", 4),
+        ("may", 5),
+        ("june", 6), ("jun", 6),
+        ("july", 7), ("jul", 7),
+        ("august", 8), ("aug", 8),
+        ("september", 9), ("sep", 9), ("sept", 9),
+        ("october", 10), ("oct", 10),
+        ("november", 11), ("nov", 11),
+        ("december", 12), ("dec", 12)
+    ]
+
+    private struct ExpenseStatusMatch {
+        let category: ExpenseCategory
+        let subcategory: ExpenseSubCategory?
+    }
+
+    private static let budgetKeywords: [String] = [
+        "budget", "spent", "spend", "spending", "expense", "expenses", "income", "earn", "earned",
+        "received", "salary", "groceries", "rent", "target", "log", "track", "savings", "cash",
+        "payout", "inflow", "outflow", "category", "balance", "afford", "over budget", "under budget"
+    ]
+
+    private static let informationalTriggers: [String] = [
+        "remind me", "how much", "what are", "show me", "what do", "tell me",
+        "what is", "what's", "how many", "give me", "break down", "breakdown"
+    ]
+
+    private static let informationalVerbTokens: [String] = [
+        "list", "check", "show", "remind", "breakdown", "view"
+    ]
+
+    private static let financeDirectionKeywords: [String] = [
+        "earned", "earn", "income", "revenue", "streams", "categories",
+        "spent", "expenses", "expense", "outflows", "outflow", "costs", "cost",
+        "i've earned", "i spent", "inflow", "make", "made", "spending"
+    ]
+
+    private static let financeDirectionTokens: [String] = [
+        "earned", "earn", "income", "revenue", "streams", "categories",
+        "spent", "expenses", "expense", "outflows", "outflow", "costs", "cost",
+        "inflow", "make", "made", "spending"
+    ]
+
+    private static let revenueInferenceSignals: [String] = [
+        "earned", "earn", "income", "revenue", "make", "made", "inflow",
+        "i've earned", "paycheck", "salary"
+    ]
+
+    private static let expenseInferenceSignals: [String] = [
+        "spent", "expenses", "expense", "outflows", "outflow", "costs", "cost",
+        "spending", "i spent"
+    ]
+
+    private static let runwayGenericHooks: [String] = [
+        "my status", "overall status", "financial status", "budget status",
+        "how much", "show me my", "check my status", "runway", "health"
+    ]
+
+    static func classifyIntent(_ lower: String) -> AssistantPrimaryIntent {
+        let text = normalizeSpokenQuery(lower)
+
+        if looksLikeTransactionLog(text) { return .logger }
+        if isInquiryBreakdownIntent(text) { return .inquiryBreakdown }
+        if isGenericRunwayInquiry(text) { return .runwayHealth }
+        if isRunwayHealthIntent(text) { return .runwayHealth }
+        if isStatusQuery(text) { return .categoryStatus }
+        if containsLoggerDigits(text) { return .logger }
+        if isBudgetRelated(text) { return .offTopic }
+        return .offTopic
+    }
+
+    private static func normalizeSpokenQuery(_ raw: String) -> String {
+        var text = raw.lowercased()
+        text = text.replacingOccurrences(of: "’", with: "'")
+        text = text
+            .replacingOccurrences(of: "how much i've i", with: "how much i've")
+            .replacingOccurrences(of: "how much i i", with: "how much i")
+            .replacingOccurrences(of: "what do i i", with: "what do i")
+            .replacingOccurrences(of: "what are my my", with: "what are my")
+            .replacingOccurrences(of: "i've i", with: "i've")
+            .replacingOccurrences(of: "i i ", with: "i ")
+
+        while text.contains("  ") {
+            text = text.replacingOccurrences(of: "  ", with: " ")
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func extractWordTokens(from text: String) -> [String] {
+        text.components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .map { $0.lowercased() }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func fuzzyTokenMatch(_ token: String, _ keyword: String) -> Bool {
+        if token == keyword { return true }
+        guard token.count >= 3, keyword.count >= 3 else { return false }
+        if token.hasPrefix(String(keyword.prefix(min(4, keyword.count)))) { return true }
+        if keyword.hasPrefix(String(token.prefix(min(4, token.count)))) { return true }
+        return levenshteinDistance(token, keyword) <= 1
+    }
+
+    private static func tokenMatchesAny(_ text: String, words: [String]) -> Bool {
+        let tokens = extractWordTokens(from: text)
+        for word in words {
+            if text.contains(word) { return true }
+            for token in tokens where fuzzyTokenMatch(token, word) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func hasInformationalVerb(in text: String) -> Bool {
+        informationalTriggers.contains { text.contains($0) }
+            || tokenMatchesAny(text, words: informationalVerbTokens)
+    }
+
+    private static func hasFinanceDirectionKeyword(in text: String) -> Bool {
+        financeDirectionKeywords.contains { text.contains($0) }
+            || tokenMatchesAny(text, words: financeDirectionTokens)
+    }
+
+    private static func looksLikeTransactionLog(_ text: String) -> Bool {
+        guard containsLoggerDigits(text) else { return false }
+        let loggingMarkers = [
+            "spent", "spend", "paid", "log", "add", "got", "received",
+            "earned", "bought", "cost", "charge"
+        ]
+        return loggingMarkers.contains { text.contains($0) }
+    }
+
+    private static func isGenericRunwayInquiry(_ text: String) -> Bool {
+        guard hasInformationalVerb(in: text), !hasFinanceDirectionKeyword(in: text) else { return false }
+        return runwayGenericHooks.contains { text.contains($0) }
+    }
+
+    private static func isInquiryBreakdownIntent(_ text: String) -> Bool {
+        guard hasInformationalVerb(in: text) else { return false }
+        if hasFinanceDirectionKeyword(in: text) { return true }
+
+        let listBreakdownTokens = ["streams", "categories", "breakdown", "itemize", "each"]
+        return tokenMatchesAny(text, words: listBreakdownTokens)
+            || text.contains("break down")
+    }
+
+    private static func levenshteinDistance(_ lhs: String, _ rhs: String) -> Int {
+        let left = Array(lhs)
+        let right = Array(rhs)
+        if left.isEmpty { return right.count }
+        if right.isEmpty { return left.count }
+
+        var matrix = Array(repeating: Array(repeating: 0, count: right.count + 1), count: left.count + 1)
+        for i in 0...left.count { matrix[i][0] = i }
+        for j in 0...right.count { matrix[0][j] = j }
+
+        for i in 1...left.count {
+            for j in 1...right.count {
+                let cost = left[i - 1] == right[j - 1] ? 0 : 1
+                matrix[i][j] = min(
+                    matrix[i - 1][j] + 1,
+                    matrix[i][j - 1] + 1,
+                    matrix[i - 1][j - 1] + cost
+                )
+            }
+        }
+        return matrix[left.count][right.count]
+    }
+
+    private static let runwayHealthHooks: [String] = [
+        "how's my revenue", "hows my revenue", "how is my revenue",
+        "can i spend", "can i pay", "should i wait", "should i spend",
+        "how are we doing", "how am i doing overall", "financial health",
+        "liquidity", "runway", "clear to spend", "freeze spending",
+        "is my revenue on target", "overall budget health", "cash flow position",
+        "net cash flow", "can i afford"
+    ]
+
+    private static func isRunwayHealthIntent(_ text: String) -> Bool {
+        if mentionsMasterFinancialCategory(text) {
+            return isMacroRevenueOverviewQuery(text) || isAggregateExpenseTotalQuery(text)
+        }
+        if runwayHealthHooks.contains(where: { text.contains($0) }) { return true }
+        if isMacroRevenueOverviewQuery(text), !mentionsSpecificRevenueSource(text) { return true }
+        if isAggregateExpenseTotalQuery(text) { return true }
+        return false
+    }
+
+    private static func containsLoggerDigits(_ text: String) -> Bool {
+        extractAmount(from: text) != nil
+    }
+
+    private static func breakdownFocus(for text: String) -> StreamBreakdownFocus {
+        let normalized = normalizeSpokenQuery(text)
+        let hasRevenue = revenueInferenceSignals.contains { normalized.contains($0) }
+            || tokenMatchesAny(normalized, words: ["earn", "earned", "income", "revenue", "make", "made"])
+        let hasExpense = expenseInferenceSignals.contains { normalized.contains($0) }
+            || tokenMatchesAny(normalized, words: ["spent", "expenses", "expense", "costs", "cost", "outflow"])
+
+        if hasRevenue && !hasExpense { return .revenue }
+        if hasExpense && !hasRevenue { return .expense }
+        return .both
+    }
+
+    private static func totalSpentExpenses(
+        from expenseStreams: [ExpenseStream],
+        queryMonth: Date
+    ) -> Double {
+        ExpenseBreakdownMathEngine.categoryTotals(
+            expenses: expenseStreams,
+            scope: .thisMonth,
+            selectedMonth: queryMonth
+        ).reduce(0) { $0 + $1.amount }
+    }
+
+    private static func combinedExpenseTarget(for userSettings: UserProfileSettings) -> Double {
+        ExpenseCategory.allCases.reduce(0) { partial, category in
+            partial + userSettings.budgetTarget(for: category)
+        }
+    }
+
+    private static func formatCurrency(_ value: Double, symbol: String) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = symbol
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: value))
+            ?? "\(symbol)\(String(format: "%.2f", value))"
+    }
+
+    static func buildStreamBreakdownReport(
+        from lower: String,
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
+        selectedMonth: Date
+    ) -> String {
+        let normalized = normalizeSpokenQuery(lower)
+        let queryMonth = resolveQueryMonth(from: normalized, referenceDate: selectedMonth)
+        let periodLabel = monthLabel(for: queryMonth)
+        let focus = breakdownFocus(for: normalized)
+        var sections: [String] = ["Stream breakdown for \(periodLabel):"]
+
+        if focus == .revenue || focus == .both {
+            let revenueTotals = RevenueBreakdownMathEngine.sourceTotals(
+                revenues: revenueStreams,
+                selectedMonth: queryMonth
+            )
+            if revenueTotals.isEmpty {
+                sections.append("\nIncome Streams:\n• No active revenue streams this month.")
+            } else {
+                let lines = revenueTotals.map {
+                    "🟢 \($0.label): \(formatCurrency($0.amount, symbol: currencySymbol))"
+                }
+                sections.append("\nIncome Streams:\n" + lines.map { "• \($0)" }.joined(separator: "\n"))
+            }
+        }
+
+        if focus == .expense || focus == .both {
+            let expenseTotals = ExpenseBreakdownMathEngine.categoryTotals(
+                expenses: expenseStreams,
+                scope: .thisMonth,
+                selectedMonth: queryMonth
+            )
+            if expenseTotals.isEmpty {
+                sections.append("\nExpense Categories:\n• No active expense categories this month.")
+            } else {
+                let lines = expenseTotals.map {
+                    "🔴 \($0.label): \(formatCurrency($0.amount, symbol: currencySymbol))"
+                }
+                sections.append("\nExpense Categories:\n" + lines.map { "• \($0)" }.joined(separator: "\n"))
+            }
+        }
+
+        return sections.joined(separator: "\n")
+    }
+
+    static func buildLiquidityRunwayReport(
+        from lower: String,
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
+        userSettings: UserProfileSettings,
+        selectedMonth: Date
+    ) -> String {
+        let queryMonth = resolveQueryMonth(from: lower, referenceDate: selectedMonth)
+        let periodLabel = monthLabel(for: queryMonth)
+
+        let totalInflow = totalEarnedRevenue(from: revenueStreams, queryMonth: queryMonth)
+        let totalOutflow = totalSpentExpenses(from: expenseStreams, queryMonth: queryMonth)
+        let netRunway = totalInflow - totalOutflow
+
+        let inflowTarget = combinedRevenueTarget(for: userSettings)
+        let outflowTarget = combinedExpenseTarget(for: userSettings)
+
+        let spendToIncomeRatio = totalInflow > 0 ? totalOutflow / totalInflow : (totalOutflow > 0 ? 2.0 : 0)
+
+        let decision: String
+        let band: String
+        if spendToIncomeRatio <= 0.8 {
+            decision = "Clear to spend"
+            band = "⚪"
+        } else if spendToIncomeRatio <= 1.1 {
+            decision = "On track — monitor cash flow"
+            band = "🟢"
+        } else {
+            decision = "Runway alert — Freeze spending"
+            band = "🔴"
+        }
+
+        var report = """
+        \(band) Liquidity Runway — \(periodLabel)
+
+        Total Inflow: \(formatCurrency(totalInflow, symbol: currencySymbol))
+        Total Outflow: \(formatCurrency(totalOutflow, symbol: currencySymbol))
+        Net Cash Flow: \(formatCurrency(netRunway, symbol: currencySymbol))
+        """
+
+        if inflowTarget > 0 || outflowTarget > 0 {
+            report += """
+
+            Targets — Inflow: \(formatCurrency(inflowTarget, symbol: currencySymbol)) · Outflow: \(formatCurrency(outflowTarget, symbol: currencySymbol))
+            """
+        }
+
+        report += """
+
+        Decision: \(decision)
+        """
+
+        return report
+    }
+
+    static func deliverSecureReport(
+        for route: SecureQueryRoute,
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
+        userSettings: UserProfileSettings,
+        selectedMonth: Date
+    ) -> String? {
+        let lower = switch route {
+        case .streamBreakdown(let text), .runway(let text), .categoryStatus(let text):
+            text.lowercased()
+        }
+
+        switch route {
+        case .streamBreakdown:
+            return buildStreamBreakdownReport(
+                from: lower,
+                currencySymbol: currencySymbol,
+                expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams,
+                selectedMonth: selectedMonth
+            )
+
+        case .runway:
+            return buildLiquidityRunwayReport(
+                from: lower,
+                currencySymbol: currencySymbol,
+                expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams,
+                userSettings: userSettings,
+                selectedMonth: selectedMonth
+            )
+
+        case .categoryStatus:
+            return buildStatusReport(
+                from: lower,
+                currencySymbol: currencySymbol,
+                expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams,
+                userSettings: userSettings,
+                selectedMonth: selectedMonth
+            )
+        }
+    }
+
+    static func splitBatchEntries(from text: String) -> [String] {
+        let normalized = text
+            .replacingOccurrences(of: "\n", with: "|")
+            .replacingOccurrences(of: ";", with: "|")
+
+        var segments: [String] = []
+        for chunk in normalized.components(separatedBy: "|") {
+            let trimmedChunk = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedChunk.isEmpty else { continue }
+
+            if trimmedChunk.lowercased().contains(" and ") {
+                segments.append(contentsOf: trimmedChunk
+                    .components(separatedBy: " and ")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty })
+            } else {
+                segments.append(trimmedChunk)
+            }
+        }
+        return segments
+    }
+
+    static func parseUserMessage(
+        _ text: String,
+        currencySymbol: String,
+        offTopicTurnCount: Int,
+        expenseStreams: [ExpenseStream],
+        userSettings: UserProfileSettings,
+        selectedMonth: Date
+    ) -> AssistantBatchResult {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = normalizeSpokenQuery(clean)
+        let intent = classifyIntent(lower)
+
+        switch intent {
+        case .inquiryBreakdown:
+            var result = AssistantBatchResult()
+            result.pendingSecureQuery = .streamBreakdown(queryText: clean)
+            return result
+
+        case .runwayHealth:
+            var result = AssistantBatchResult()
+            result.pendingSecureQuery = .runway(queryText: clean)
+            return result
+
+        case .categoryStatus:
+            var result = AssistantBatchResult()
+            result.pendingSecureQuery = .categoryStatus(queryText: clean)
+            return result
+
+        case .logger:
+            break
+
+        case .offTopic:
+            var result = AssistantBatchResult()
+            if offTopicTurnCount >= 2 {
+                result.offTopicKind = .guardrail
+            } else {
+                result.offTopicKind = .softRedirect
+            }
+            return result
+        }
+
+        let segments = splitBatchEntries(from: clean)
+        var result = AssistantBatchResult()
+
+        for (index, segment) in segments.enumerated() {
+            let entryLabel = "Entry \(index + 1): \"\(segment)\""
+            switch parseTransactionSegment(segment, currencySymbol: currencySymbol) {
+            case .commit(let action):
+                result.commits.append(action)
+                result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol))
+
+            case .needsCadence(let partial, let label):
+                if segments.count == 1 {
+                    result.followUpQuestion = "Should \(label) be logged as recurring or one-time?"
+                    result.followUpContext = .awaitingCadence(partial: partial)
+                } else {
+                    result.pendingEntries.append(
+                        PendingEntry(
+                            sourcePhrase: segment,
+                            labelHint: label,
+                            partial: partial,
+                            amount: partialAmount(from: partial),
+                            missingKind: .cadence
+                        )
+                    )
+                    result.warnings.append("\(entryLabel) — missing cadence for \(label). Resend with recurring or one-time details.")
+                }
+
+            case .needsAmount:
+                result.pendingEntries.append(
+                    PendingEntry(
+                        sourcePhrase: segment,
+                        labelHint: "entry",
+                        missingKind: .amount
+                    )
+                )
+                result.warnings.append("\(entryLabel) — missing amount.")
+
+            case .needsRevenueSource(let amount, let cadence, let frequency, _):
+                if segments.count == 1 {
+                    result.followUpQuestion = "Is the \(currencySymbol)\(formatNumber(amount)) inflow salary, freelance, real estate rent, dividends, or miscellaneous?"
+                    result.followUpContext = .awaitingRevenueSource(
+                        amount: amount,
+                        cadence: cadence,
+                        frequency: frequency,
+                        sourcePhrase: segment
+                    )
+                } else {
+                    result.pendingEntries.append(
+                        PendingEntry(
+                            sourcePhrase: segment,
+                            labelHint: "income",
+                            partial: .revenue(amount: amount, source: nil, sourcePhrase: segment),
+                            amount: amount,
+                            cadence: cadence,
+                            frequency: frequency,
+                            missingKind: .revenueSource
+                        )
+                    )
+                    result.warnings.append("\(entryLabel) — missing income source type.")
+                }
+
+            case .needsExpenseSubcategory(let category, let amount, let cadence, let frequency):
+                let options = category.subCategories.map(\.localizedTitle).joined(separator: ", ")
+                if segments.count == 1 {
+                    result.followUpQuestion = "Which \(category.localizedTitle) subcategory fits best: \(options)?"
+                    result.followUpContext = .awaitingExpenseSubcategory(
+                        category: category,
+                        amount: amount,
+                        cadence: cadence,
+                        frequency: frequency,
+                        sourcePhrase: segment
+                    )
+                } else {
+                    result.pendingEntries.append(
+                        PendingEntry(
+                            sourcePhrase: segment,
+                            labelHint: category.localizedTitle,
+                            expenseCategory: category,
+                            amount: amount,
+                            cadence: cadence,
+                            frequency: frequency,
+                            missingKind: .expenseSubcategory
+                        )
+                    )
+                    result.warnings.append("\(entryLabel) — missing expense subcategory for \(category.localizedTitle).")
+                }
+
+            case .unrecognized:
+                result.pendingEntries.append(
+                    PendingEntry(
+                        sourcePhrase: segment,
+                        labelHint: "entry",
+                        missingKind: .unrecognized
+                    )
+                )
+                result.warnings.append("\(entryLabel) — could not identify a budget entry.")
+            }
+        }
+
+        return result
+    }
+
+    static func partialAmount(from partial: AssistantPartialEntry) -> Double {
+        switch partial {
+        case .expense(let amount, _, _): amount
+        case .revenue(let amount, _, _): amount
+        }
+    }
+
+    static func evaluatePendingEntry(
+        _ entry: PendingEntry,
+        currencySymbol: String
+    ) -> (commit: AssistantCommitAction?, updated: PendingEntry?) {
+        let preparedPhrase = preparedPhrase(for: entry)
+        var normalizedEntry = entry
+        normalizedEntry.sourcePhrase = preparedPhrase
+
+        switch parseTransactionSegment(preparedPhrase, currencySymbol: currencySymbol) {
+        case .commit(let action):
+            return (action, nil)
+
+        case .needsCadence(let partial, let label):
+            var updated = normalizedEntry
+            updated.partial = partial
+            updated.labelHint = label
+            updated.amount = partialAmount(from: partial)
+            updated.missingKind = .cadence
+            return (nil, updated)
+
+        case .needsAmount:
+            var updated = normalizedEntry
+            updated.missingKind = .amount
+            return (nil, updated)
+
+        case .needsRevenueSource(let amount, let cadence, let frequency, let sourcePhrase):
+            var updated = normalizedEntry
+            updated.sourcePhrase = sourcePhrase
+            updated.amount = amount
+            updated.cadence = cadence
+            updated.frequency = frequency
+            updated.missingKind = .revenueSource
+            return (nil, updated)
+
+        case .needsExpenseSubcategory(let category, let amount, let cadence, let frequency):
+            var updated = normalizedEntry
+            updated.expenseCategory = category
+            updated.amount = amount
+            updated.cadence = cadence
+            updated.frequency = frequency
+            updated.labelHint = category.localizedTitle
+            updated.missingKind = .expenseSubcategory
+            return (nil, updated)
+
+        case .unrecognized:
+            var updated = normalizedEntry
+            updated.missingKind = .unrecognized
+            return (nil, updated)
+        }
+    }
+
+    static func preparedPhrase(for entry: PendingEntry) -> String {
+        var phrase = entry.sourcePhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = phrase.lowercased()
+        let cadenceInfo = parseCadence(from: lower)
+
+        if !cadenceInfo.isExplicit, let cadence = entry.cadence {
+            if cadence == .oneTime {
+                phrase += " one time"
+            } else if let frequency = entry.frequency {
+                phrase += " \(frequency.localizedTitle.lowercased()) recurring"
+            } else {
+                phrase += " monthly recurring"
+            }
+        }
+
+        if let source = entry.revenueSource {
+            let sourceLabel = source.localizedTitle.lowercased()
+            if !phrase.lowercased().contains(sourceLabel) {
+                phrase += " \(sourceLabel)"
+            }
+        }
+
+        if let amount = entry.amount, extractAmount(from: phrase.lowercased()) == nil {
+            phrase = "\(amount) \(phrase)"
+        }
+
+        return phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func mergeResolutionText(_ text: String, into entry: PendingEntry) -> PendingEntry {
+        var updated = entry
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return updated }
+
+        if !updated.sourcePhrase.localizedCaseInsensitiveContains(trimmed) {
+            updated.sourcePhrase = "\(updated.sourcePhrase) \(trimmed)"
+        }
+
+        let lower = trimmed.lowercased()
+        let cadenceInfo = parseCadence(from: lower)
+
+        if cadenceInfo.isExplicit {
+            updated.cadence = cadenceInfo.cadence
+            updated.frequency = cadenceInfo.frequency
+        }
+
+        if let amount = extractAmount(from: lower) {
+            updated.amount = amount
+            switch updated.partial {
+            case .expense(_, let subcategory, let phrase):
+                updated.partial = .expense(amount: amount, subcategory: subcategory, sourcePhrase: phrase)
+            case .revenue(_, let source, let phrase):
+                updated.partial = .revenue(amount: amount, source: source, sourcePhrase: phrase)
+            case .none:
+                break
+            }
+        }
+
+        if let source = matchRevenueSource(in: lower) {
+            updated.revenueSource = source
+        }
+
+        if let subcategory = matchSubCategory(in: lower) {
+            updated.partial = .expense(
+                amount: updated.amount ?? extractAmount(from: updated.sourcePhrase.lowercased()) ?? 0,
+                subcategory: subcategory,
+                sourcePhrase: updated.sourcePhrase
+            )
+            updated.missingKind = .cadence
+        } else if let category = matchExpenseCategory(in: lower) {
+            updated.expenseCategory = category
+        }
+
+        return updated
+    }
+
+    static func matchPendingEntryIndex(for segment: String, in cache: [PendingEntry]) -> Int? {
+        let lower = segment.lowercased()
+        var bestIndex: Int?
+        var bestScore = 0
+
+        for (index, entry) in cache.enumerated() {
+            var score = 0
+            let phrase = entry.sourcePhrase.lowercased()
+            let hint = entry.labelHint.lowercased()
+
+            if phrase.contains(lower) || lower.contains(phrase) {
+                score += 12
+            }
+            if lower.contains(hint) || hint.contains(lower) {
+                score += 10
+            }
+
+            for token in lower.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+                let word = String(token)
+                guard word.count > 2 else { continue }
+                if phrase.contains(word) || hint.contains(word) {
+                    score += 6
+                }
+            }
+
+            if score > bestScore {
+                bestScore = score
+                bestIndex = index
+            }
+        }
+
+        return bestScore >= 6 ? bestIndex : nil
+    }
+
+    static func resolvePendingTransactionCache(
+        _ text: String,
+        cache: [PendingEntry],
+        currencySymbol: String
+    ) -> (result: AssistantBatchResult, remaining: [PendingEntry]) {
+        var result = AssistantBatchResult()
+        var workingCache = cache
+
+        let responseSegments = splitBatchEntries(from: text)
+        let segments = responseSegments.isEmpty ? [text] : responseSegments
+
+        for segment in segments {
+            if let matchIndex = matchPendingEntryIndex(for: segment, in: workingCache) {
+                workingCache[matchIndex] = mergeResolutionText(segment, into: workingCache[matchIndex])
+            } else if workingCache.count == 1 {
+                workingCache[0] = mergeResolutionText(segment, into: workingCache[0])
+            } else {
+                for index in workingCache.indices {
+                    workingCache[index] = mergeResolutionText(segment, into: workingCache[index])
+                }
+            }
+        }
+
+        var unresolved: [PendingEntry] = []
+
+        for entry in workingCache {
+            let evaluation = evaluatePendingEntry(entry, currencySymbol: currencySymbol)
+            if let action = evaluation.commit {
+                result.commits.append(action)
+                result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol))
+            } else if let updated = evaluation.updated {
+                unresolved.append(updated)
+            }
+        }
+
+        return (result, unresolved)
+    }
+
+    static func resolveFollowUp(
+        _ text: String,
+        context: AIFollowUpContext,
+        currencySymbol: String
+    ) -> AssistantBatchResult {
+        let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var result = AssistantBatchResult()
+
+        switch context {
+        case .none:
+            break
+
+        case .awaitingCadence(let partial):
+            let cadenceInfo = parseCadence(from: lower)
+            guard cadenceInfo.isExplicit else {
+                result.followUpQuestion = "Please specify recurring or one-time cadence."
+                result.followUpContext = context
+                return result
+            }
+
+            switch partial {
+            case .expense(let amount, let subcategory, let sourcePhrase):
+                guard let subcategory else {
+                    result.warnings.append("Entry still missing expense subcategory.")
+                    return result
+                }
+                let action = AssistantCommitAction.expense(
+                    amount: amount,
+                    subcategory: subcategory,
+                    cadence: cadenceInfo.cadence,
+                    frequency: cadenceInfo.frequency,
+                    sourcePhrase: sourcePhrase
+                )
+                result.commits = [action]
+                result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+
+            case .revenue(let amount, let source, let sourcePhrase):
+                guard let source else {
+                    result.followUpQuestion = "Is the \(currencySymbol)\(formatNumber(amount)) inflow salary, freelance, real estate rent, dividends, or miscellaneous?"
+                    result.followUpContext = .awaitingRevenueSource(
+                        amount: amount,
+                        cadence: cadenceInfo.cadence,
+                        frequency: cadenceInfo.frequency,
+                        sourcePhrase: sourcePhrase
+                    )
+                    return result
+                }
+                let action = AssistantCommitAction.revenue(
+                    amount: amount,
+                    source: source,
+                    cadence: cadenceInfo.cadence,
+                    frequency: cadenceInfo.frequency,
+                    sourcePhrase: sourcePhrase
+                )
+                result.commits = [action]
+                result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+            }
+
+        case .awaitingRevenueSource(let amount, let cadence, let frequency, let sourcePhrase):
+            guard let source = matchRevenueSource(in: lower) else {
+                result.followUpQuestion = "Please specify the income source: salary, freelance, real estate rent, dividends, or miscellaneous."
+                result.followUpContext = context
+                return result
+            }
+            let action = AssistantCommitAction.revenue(
+                amount: amount,
+                source: source,
+                cadence: cadence,
+                frequency: frequency,
+                sourcePhrase: sourcePhrase
+            )
+            result.commits = [action]
+            result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+
+        case .awaitingExpenseSubcategory(let category, let amount, let cadence, let frequency, let sourcePhrase):
+            let subcategory = matchSubCategory(in: lower) ?? category.defaultSubCategory
+            let action = AssistantCommitAction.expense(
+                amount: amount,
+                subcategory: subcategory,
+                cadence: cadence,
+                frequency: frequency,
+                sourcePhrase: sourcePhrase
+            )
+            result.commits = [action]
+            result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+        }
+
+        if !result.commits.isEmpty {
+            result.followUpContext = .none
+        }
+
+        return result
+    }
+
+    // MARK: - Segment Parsing
+
+    private enum SegmentParseResult {
+        case commit(AssistantCommitAction)
+        case needsCadence(partial: AssistantPartialEntry, label: String)
+        case needsAmount
+        case needsRevenueSource(
+            amount: Double,
+            cadence: CashCadence,
+            frequency: RecurrenceFrequency,
+            sourcePhrase: String
+        )
+        case needsExpenseSubcategory(
+            category: ExpenseCategory,
+            amount: Double,
+            cadence: CashCadence,
+            frequency: RecurrenceFrequency
+        )
+        case unrecognized
+    }
+
+    private static func parseTransactionSegment(
+        _ segment: String,
+        currencySymbol: String
+    ) -> SegmentParseResult {
+        let lower = segment.lowercased()
+        guard let amount = extractAmount(from: lower) else {
+            return .needsAmount
+        }
+
+        let cadenceInfo = parseCadence(from: lower)
+        let isRevenue = isRevenueSegment(lower)
+
+        if isRevenue {
+            if let source = matchRevenueSource(in: lower) {
+                if requiresRevenueCadencePrompt(source: source, text: lower, cadenceInfo: cadenceInfo) {
+                    return .needsCadence(
+                        partial: .revenue(amount: amount, source: source, sourcePhrase: segment),
+                        label: source.localizedTitle
+                    )
+                }
+                return .commit(.revenue(
+                    amount: amount,
+                    source: source,
+                    cadence: cadenceInfo.cadence,
+                    frequency: cadenceInfo.frequency,
+                    sourcePhrase: segment
+                ))
+            }
+
+            if qualifiesForMasterIncomeFallback(lower) || matchesInflowVerbWithAmount(lower) {
+                return .commit(.revenue(
+                    amount: amount,
+                    source: .misc,
+                    cadence: .oneTime,
+                    frequency: .monthly,
+                    sourcePhrase: segment
+                ))
+            }
+
+            if requiresRevenueCadencePrompt(source: nil, text: lower, cadenceInfo: cadenceInfo) {
+                return .needsCadence(
+                    partial: .revenue(amount: amount, source: nil, sourcePhrase: segment),
+                    label: "income"
+                )
+            }
+
+            return .needsRevenueSource(
+                amount: amount,
+                cadence: cadenceInfo.cadence,
+                frequency: cadenceInfo.frequency,
+                sourcePhrase: segment
+            )
+        }
+
+        if let subcategory = matchSubCategory(in: lower) {
+            if requiresExpenseCadencePrompt(subcategory: subcategory, text: lower, cadenceInfo: cadenceInfo) {
+                return .needsCadence(
+                    partial: .expense(amount: amount, subcategory: subcategory, sourcePhrase: segment),
+                    label: subcategory.localizedTitle
+                )
+            }
+            return .commit(.expense(
+                amount: amount,
+                subcategory: subcategory,
+                cadence: cadenceInfo.cadence,
+                frequency: cadenceInfo.frequency,
+                sourcePhrase: segment
+            ))
+        }
+
+        if let category = matchExpenseCategory(in: lower) {
+            return .needsExpenseSubcategory(
+                category: category,
+                amount: amount,
+                cadence: cadenceInfo.cadence,
+                frequency: cadenceInfo.frequency
+            )
+        }
+
+        return .unrecognized
+    }
+
+    // MARK: - Enum Matching
+
+    static func matchSubCategory(in text: String) -> ExpenseSubCategory? {
+        let lower = text.lowercased()
+        var bestMatch: ExpenseSubCategory?
+        var bestLength = 0
+
+        for (subcategory, aliases) in subCategoryAliases {
+            let candidates = [subcategory.rawValue.lowercased()] + aliases
+            for alias in candidates where lower.contains(alias) && alias.count > bestLength {
+                bestMatch = subcategory
+                bestLength = alias.count
+            }
+        }
+        return bestMatch
+    }
+
+    static func matchRevenueSource(in text: String) -> RevenueSourceType? {
+        let lower = text.lowercased()
+        var bestMatch: RevenueSourceType?
+        var bestLength = 0
+
+        for (source, aliases) in revenueSourceAliases {
+            let candidates = [source.rawValue.lowercased()] + aliases
+            for alias in candidates where lower.contains(alias) && alias.count > bestLength {
+                bestMatch = source
+                bestLength = alias.count
+            }
+        }
+
+        if bestMatch == nil,
+           lower.contains("received") || lower.contains("earned") || lower.contains("income") || lower.contains("payout") {
+            return nil
+        }
+        return bestMatch
+    }
+
+    private static func matchExpenseCategory(in text: String) -> ExpenseCategory? {
+        ExpenseCategory.allCases.first { category in
+            let title = category.localizedTitle.lowercased()
+            let raw = category.rawValue.lowercased()
+            return text.contains(title) || text.contains(raw)
+        }
+    }
+
+    // MARK: - Cadence
+
+    private struct CadenceInfo {
+        let cadence: CashCadence
+        let frequency: RecurrenceFrequency
+        let isExplicit: Bool
+    }
+
+    private static func parseCadence(from text: String) -> CadenceInfo {
+        let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let oneTimeMarkers = [
+            "one time", "one-time", "onetime", "once", "isolated", "single",
+            "non-recurring", "non recurring", "1 time",
+        ]
+        let isOneTime = oneTimeMarkers.contains { lower.contains($0) }
+
+        let isRecurring = !isOneTime && (
+            lower.contains("recurring")
+            || lower.contains("recurrent")
+            || lower.contains("every")
+            || lower.contains("monthly")
+            || lower.contains("weekly")
+            || lower.contains("biweekly")
+            || lower.contains("bi-weekly")
+            || lower.contains("yearly")
+            || lower.contains("annual")
+        )
+
+        let explicitCadence = isOneTime || isRecurring
+
+        let cadence: CashCadence = isRecurring ? .recurring : .oneTime
+
+        let frequency: RecurrenceFrequency
+        if lower.contains("biweekly") || lower.contains("bi-weekly") {
+            frequency = .biWeekly
+        } else if lower.contains("weekly") || lower.contains("every week") {
+            frequency = .weekly
+        } else if lower.contains("yearly") || lower.contains("annual") || lower.contains("every year") {
+            frequency = .yearly
+        } else {
+            frequency = .monthly
+        }
+
+        return CadenceInfo(cadence: cadence, frequency: frequency, isExplicit: explicitCadence)
+    }
+
+    private static func requiresExpenseCadencePrompt(
+        subcategory: ExpenseSubCategory,
+        text: String,
+        cadenceInfo: CadenceInfo
+    ) -> Bool {
+        if cadenceInfo.isExplicit { return false }
+        if oneTimeDefaultSubcategories.contains(subcategory) { return false }
+        if cadenceRequiredExpenseSubcategories.contains(subcategory) { return true }
+        return false
+    }
+
+    private static func requiresRevenueCadencePrompt(
+        source: RevenueSourceType?,
+        text: String,
+        cadenceInfo: CadenceInfo
+    ) -> Bool {
+        if cadenceInfo.isExplicit { return false }
+        if source == nil { return true }
+        return true
+    }
+
+    // MARK: - Status Queries
+
+    static func isStatusQuery(_ lower: String) -> Bool {
+        if isInquiryBreakdownIntent(lower) || isRunwayHealthIntent(lower) {
+            return false
+        }
+        if isAggregateExpenseTotalQuery(lower) || isMacroRevenueOverviewQuery(lower) {
+            return true
+        }
+        if isFinancialDashboardQuery(lower) { return true }
+        let markers = [
+            "how am i doing", "how are we doing", "how much have i spent", "how much did i spend",
+            "budget status", "on target", "over budget", "under budget", "out of my target",
+            "spending on", "spent on", "doing on", "what's my expense", "whats my expense"
+        ]
+        return markers.contains { lower.contains($0) }
+    }
+
+    private static func isAggregateExpenseTotalQuery(_ lower: String) -> Bool {
+        lower.contains("expense total") || lower.contains("expense totals")
+            || lower.contains("total expenses") || lower.contains("spending total")
+            || lower.contains("whats my expense") || lower.contains("what's my expense")
+    }
+
+    private static func isAggregateIncomeTotalQuery(_ lower: String) -> Bool {
+        isMacroRevenueOverviewQuery(lower)
+    }
+
+    private static func isMacroRevenueOverviewQuery(_ lower: String) -> Bool {
+        let globalInflowHooks = [
+            "revenue total", "total revenue", "revenue status",
+            "income status", "income total", "income totals",
+            "income position", "income positions", "total income",
+            "my revenue", "my income", "overall revenue", "overall income"
+        ]
+        return globalInflowHooks.contains { lower.contains($0) }
+    }
+
+    private static func mentionsSpecificRevenueSource(_ lower: String) -> Bool {
+        RevenueSourceType.allCases.contains { source in
+            let title = source.localizedTitle.lowercased()
+            let raw = source.rawValue.lowercased()
+            let aliases = revenueSourceAliases[source, default: []]
+            return lower.contains(title) || lower.contains(raw)
+                || aliases.contains { lower.contains($0) }
+        }
+    }
+
+    private static func combinedRevenueTarget(for userSettings: UserProfileSettings) -> Double {
+        RevenueSourceType.allCases.reduce(0) { partial, source in
+            partial + userSettings.revenueBudgetTarget(for: source)
+        }
+    }
+
+    private static func totalEarnedRevenue(
+        from revenueStreams: [RevenueStream],
+        queryMonth: Date
+    ) -> Double {
+        RevenueBreakdownMathEngine.sourceTotals(
+            revenues: revenueStreams,
+            selectedMonth: queryMonth
+        ).reduce(0) { $0 + $1.amount }
+    }
+
+    static func resolveQueryMonth(from lower: String, referenceDate: Date) -> Date {
+        let calendar = Calendar.current
+        let referenceMonthStart = calendar.date(
+            from: calendar.dateComponents([.year, .month], from: referenceDate)
+        ) ?? referenceDate
+
+        if lower.contains("last month") {
+            return calendar.date(byAdding: .month, value: -1, to: referenceMonthStart) ?? referenceMonthStart
+        }
+
+        for (token, monthNumber) in monthNameTokens {
+            guard containsMonthToken(token, in: lower) else { continue }
+
+            var components = calendar.dateComponents([.year], from: referenceDate)
+            components.month = monthNumber
+            components.day = 1
+            components.hour = 12
+
+            guard var candidate = calendar.date(from: components) else { continue }
+
+            if candidate > referenceDate {
+                components.year = (components.year ?? calendar.component(.year, from: referenceDate)) - 1
+                candidate = calendar.date(from: components) ?? candidate
+            }
+            return candidate
+        }
+
+        return referenceMonthStart
+    }
+
+    private static func containsMonthToken(_ token: String, in lower: String) -> Bool {
+        let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: token) + #"\b"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
+            return lower.contains(token)
+        }
+        let range = NSRange(lower.startIndex..<lower.endIndex, in: lower)
+        return regex.firstMatch(in: lower, range: range) != nil
+    }
+
+    private static func monthLabel(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMMM yyyy"
+        return formatter.string(from: date)
+    }
+
+    static func isFinancialDashboardQuery(_ lower: String) -> Bool {
+        guard financialInquiryMarkers.contains(where: { lower.contains($0) }) else { return false }
+        return mentionsMasterFinancialCategory(lower)
+    }
+
+    private static func mentionsMasterFinancialCategory(_ lower: String) -> Bool {
+        if ExpenseCategory.allCases.contains(where: { category in
+            let title = category.localizedTitle.lowercased()
+            let raw = category.rawValue.lowercased()
+            return lower.contains(title) || lower.contains(raw)
+                || category.subCategories.contains { sub in
+                    subCategoryAliases[sub, default: []].contains { lower.contains($0) }
+                        || lower.contains(sub.rawValue.lowercased())
+                }
+        }) {
+            return true
+        }
+
+        return RevenueSourceType.allCases.contains { source in
+            let title = source.localizedTitle.lowercased()
+            let raw = source.rawValue.lowercased()
+            let aliases = revenueSourceAliases[source, default: []]
+            return lower.contains(title) || lower.contains(raw)
+                || aliases.contains { lower.contains($0) }
+        }
+    }
+
+    static func buildStatusReport(
+        from lower: String,
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
+        userSettings: UserProfileSettings,
+        selectedMonth: Date
+    ) -> String? {
+        let queryMonth = resolveQueryMonth(from: lower, referenceDate: selectedMonth)
+        let periodLabel = monthLabel(for: queryMonth)
+
+        if isAggregateExpenseTotalQuery(lower) {
+            return buildAggregateExpenseTotalReport(
+                currencySymbol: currencySymbol,
+                expenseStreams: expenseStreams,
+                queryMonth: queryMonth,
+                periodLabel: periodLabel
+            )
+        }
+
+        if isMacroRevenueOverviewQuery(lower), !mentionsSpecificRevenueSource(lower) {
+            return buildMacroRevenueStatusReport(
+                currencySymbol: currencySymbol,
+                revenueStreams: revenueStreams,
+                userSettings: userSettings,
+                queryMonth: queryMonth,
+                periodLabel: periodLabel
+            )
+        }
+
+        if let expenseMatch = matchedExpenseStatusTarget(in: lower) {
+            return buildExpenseStatusReport(
+                match: expenseMatch,
+                currencySymbol: currencySymbol,
+                expenseStreams: expenseStreams,
+                userSettings: userSettings,
+                queryMonth: queryMonth,
+                periodLabel: periodLabel
+            )
+        }
+
+        if let source = matchedRevenueSource(in: lower) {
+            return buildRevenueStatusReport(
+                source: source,
+                currencySymbol: currencySymbol,
+                revenueStreams: revenueStreams,
+                userSettings: userSettings,
+                queryMonth: queryMonth,
+                periodLabel: periodLabel
+            )
+        }
+
+        return nil
+    }
+
+    private static func matchedExpenseStatusTarget(in lower: String) -> ExpenseStatusMatch? {
+        if let subcategory = matchSubCategory(in: lower) {
+            return ExpenseStatusMatch(category: subcategory.parentCategory, subcategory: subcategory)
+        }
+
+        if let category = matchedMasterExpenseCategory(in: lower) {
+            return ExpenseStatusMatch(category: category, subcategory: nil)
+        }
+
+        return nil
+    }
+
+    private static func matchedMasterExpenseCategory(in lower: String) -> ExpenseCategory? {
+        ExpenseCategory.allCases.first { category in
+            let title = category.localizedTitle.lowercased()
+            let raw = category.rawValue.lowercased()
+            return lower.contains(title) || lower.contains(raw)
+        }
+    }
+
+    private static func buildAggregateExpenseTotalReport(
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream],
+        queryMonth: Date,
+        periodLabel: String
+    ) -> String {
+        let totals = ExpenseBreakdownMathEngine.categoryTotals(
+            expenses: expenseStreams,
+            scope: .thisMonth,
+            selectedMonth: queryMonth
+        )
+        let grandTotal = totals.reduce(0) { $0 + $1.amount }
+        return "For \(periodLabel), your total expenses are \(currencySymbol)\(formatNumber(grandTotal))."
+    }
+
+    private static func buildMacroRevenueStatusReport(
+        currencySymbol: String,
+        revenueStreams: [RevenueStream],
+        userSettings: UserProfileSettings,
+        queryMonth: Date,
+        periodLabel: String
+    ) -> String {
+        let earned = totalEarnedRevenue(from: revenueStreams, queryMonth: queryMonth)
+        let expectedTarget = combinedRevenueTarget(for: userSettings)
+
+        guard expectedTarget > 0 else {
+            return "For \(periodLabel), you have earned \(currencySymbol)\(formatNumber(earned)) in total revenue. No combined income target is set."
+        }
+
+        let ratio = earned / expectedTarget
+        if ratio >= 0.8 {
+            return "Your total revenue is on track for \(periodLabel). You have earned \(currencySymbol)\(formatNumber(earned)) out of your \(currencySymbol)\(formatNumber(expectedTarget)) expected target! ↑"
+        }
+
+        return "Your total revenue is under-performing for \(periodLabel). You have earned \(currencySymbol)\(formatNumber(earned)) out of your \(currencySymbol)\(formatNumber(expectedTarget)) expected target. ↓"
+    }
+
+    private static func matchedRevenueSource(in lower: String) -> RevenueSourceType? {
+        RevenueSourceType.allCases.first { source in
+            let title = source.localizedTitle.lowercased()
+            let raw = source.rawValue.lowercased()
+            let aliases = revenueSourceAliases[source, default: []]
+            return lower.contains(title) || lower.contains(raw)
+                || aliases.contains { lower.contains($0) }
+        }
+    }
+
+    private static func buildExpenseStatusReport(
+        match: ExpenseStatusMatch,
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream],
+        userSettings: UserProfileSettings,
+        queryMonth: Date,
+        periodLabel: String
+    ) -> String {
+        let category = match.category
+        let totals = ExpenseBreakdownMathEngine.categoryTotals(
+            expenses: expenseStreams,
+            scope: .thisMonth,
+            selectedMonth: queryMonth
+        )
+        let spent = totals.first(where: { $0.category == category })?.amount ?? 0
+        let target = userSettings.budgetTarget(for: category)
+        let categoryName = category.localizedTitle
+
+        let scopePrefix: String
+        if let subcategory = match.subcategory {
+            scopePrefix = "For \(subcategory.localizedTitle) (under \(categoryName))"
+        } else {
+            scopePrefix = "For \(categoryName)"
+        }
+
+        guard target > 0 else {
+            return "\(scopePrefix) in \(periodLabel), you have spent \(currencySymbol)\(formatNumber(spent)). No monthly target is set."
+        }
+
+        let ratio = spent / target
+        let status: String
+        if ratio <= 0.8 {
+            status = "under budget"
+        } else if ratio <= 1.1 {
+            status = "on target"
+        } else {
+            status = "over budget"
+        }
+
+        return "\(scopePrefix), you have spent \(currencySymbol)\(formatNumber(spent)) out of your \(currencySymbol)\(formatNumber(target)) target for \(periodLabel). You are currently \(status)."
+    }
+
+    private static func buildRevenueStatusReport(
+        source: RevenueSourceType,
+        currencySymbol: String,
+        revenueStreams: [RevenueStream],
+        userSettings: UserProfileSettings,
+        queryMonth: Date,
+        periodLabel: String
+    ) -> String {
+        let totals = RevenueBreakdownMathEngine.sourceTotals(
+            revenues: revenueStreams,
+            selectedMonth: queryMonth
+        )
+        let earned = totals.first(where: { $0.source == source })?.amount ?? 0
+        let target = userSettings.revenueBudgetTarget(for: source)
+        let categoryName = source.localizedTitle
+
+        guard target > 0 else {
+            return "For \(categoryName) in \(periodLabel), you have earned \(currencySymbol)\(formatNumber(earned)). No monthly target is set."
+        }
+
+        let ratio = earned / target
+        let status: String
+        if ratio < 0.8 {
+            status = "under target"
+        } else if ratio <= 1.1 {
+            status = "on target"
+        } else {
+            status = "over target"
+        }
+
+        return "For \(categoryName) in \(periodLabel), you have earned \(currencySymbol)\(formatNumber(earned)) out of your \(currencySymbol)\(formatNumber(target)) target. You are currently \(status)."
+    }
+
+    // MARK: - Helpers
+
+    private static func isBudgetRelated(_ lower: String) -> Bool {
+        isInquiryBreakdownIntent(lower)
+            || isRunwayHealthIntent(lower)
+            || isStatusQuery(lower)
+            || isFinancialDashboardQuery(lower)
+            || isMacroRevenueOverviewQuery(lower)
+            || budgetKeywords.contains { lower.contains($0) }
+            || containsLoggerDigits(lower)
+            || matchesInflowVerbWithAmount(lower)
+    }
+
+    private static func matchesInflowVerbWithAmount(_ lower: String) -> Bool {
+        guard extractAmount(from: lower) != nil else { return false }
+        return inflowVerbPatterns.contains { pattern in
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
+                return false
+            }
+            let range = NSRange(lower.startIndex..<lower.endIndex, in: lower)
+            return regex.firstMatch(in: lower, range: range) != nil
+        }
+    }
+
+    private static func qualifiesForMasterIncomeFallback(_ lower: String) -> Bool {
+        guard matchRevenueSource(in: lower) == nil else { return false }
+        if matchesInflowVerbWithAmount(lower) { return true }
+        return masterIncomeFallbackKeywords.contains { lower.contains($0) }
+    }
+
+    private static func isRevenueSegment(_ lower: String) -> Bool {
+        if matchSubCategory(in: lower) != nil,
+           !lower.contains("income") && !lower.contains("earned") && !lower.contains("received")
+           && !matchesInflowVerbWithAmount(lower) {
+            return false
+        }
+
+        if matchesInflowVerbWithAmount(lower) { return true }
+
+        let revenueMarkers = [
+            "got paid", "earned", "received money", "was given", "was paid", "collected",
+            "received", "income", "inflow", "salary", "paycheck", "payout",
+            "freelance", "dividend", "rent income", "deposit", "that i was owed", "i was owed"
+        ]
+        if revenueMarkers.contains(where: { lower.contains($0) }) { return true }
+        if matchRevenueSource(in: lower) != nil { return true }
+        return false
+    }
+
+    private static func extractAmount(from text: String) -> Double? {
+        let pattern = #"(?<!\d)(?:\$|€|£|¥)?\s*(\d+(?:\.\d+)?)(?!\d)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, range: range),
+              let amountRange = Range(match.range(at: 1), in: text)
+        else { return nil }
+        return Double(text[amountRange])
+    }
+
+    private static func formatNumber(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f", value)
+            : String(format: "%.2f", value)
+    }
+
+    private static func confirmation(for action: AssistantCommitAction, currencySymbol: String) -> String {
+        switch action {
+        case .expense(let amount, let subcategory, let cadence, _, _):
+            let category = subcategory.parentCategory
+            return "Logged \(currencySymbol)\(formatNumber(amount)) to \(category.localizedTitle) · \(subcategory.localizedTitle) (\(cadence.localizedTitle.lowercased()))."
+
+        case .revenue(let amount, let source, let cadence, _, _):
+            return "Logged \(currencySymbol)\(formatNumber(amount)) from \(source.localizedTitle) (\(cadence.localizedTitle.lowercased()))."
+        }
+    }
+
+    static func softRedirectMessage() -> String {
+        "I can help log entries or check category spending. What would you like to record or review?"
+    }
+
+    static func guardrailMessageText() -> String {
+        guardrailMessage
+    }
+}
+
+// MARK: - Audio Recorder Manager
+
+@MainActor
+final class AudioRecorderManager: ObservableObject {
+    static let barCount = 24
+
+    @Published private(set) var isRecording = false
+    @Published private(set) var meterLevels: [Float] = Array(repeating: 0.08, count: barCount)
+
+    private var recorder: AVAudioRecorder?
+    private var meteringTimer: Timer?
+    private var activeRecordingURL: URL?
+
+    static func requestMicrophonePermission(completion: @escaping (Bool) -> Void) {
+        AVAudioApplication.requestRecordPermission { granted in
+            DispatchQueue.main.async {
+                completion(granted)
+            }
+        }
+    }
+
+    static func requestSpeechPermission(completion: @escaping (Bool) -> Void) {
+        SFSpeechRecognizer.requestAuthorization { status in
+            DispatchQueue.main.async {
+                completion(status == .authorized)
+            }
+        }
+    }
+
+    func startRecording() throws {
+        stopMeteringTimer()
+        recorder?.stop()
+        recorder = nil
+
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(
+            .playAndRecord,
+            mode: .default,
+            options: [.defaultToSpeaker, .allowBluetooth]
+        )
+        try session.setActive(true, options: .notifyOthersOnDeactivation)
+
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("budgetkiller-voice-\(UUID().uuidString).m4a")
+        activeRecordingURL = fileURL
+
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: 44_100,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+        ]
+
+        let audioRecorder = try AVAudioRecorder(url: fileURL, settings: settings)
+        audioRecorder.isMeteringEnabled = true
+        audioRecorder.prepareToRecord()
+
+        guard audioRecorder.record() else {
+            throw AudioRecorderError.failedToStart
+        }
+
+        recorder = audioRecorder
+        isRecording = true
+        resetMeterLevels()
+        startMeteringTimer()
+    }
+
+    func stopRecording() -> URL? {
+        stopMeteringTimer()
+        recorder?.stop()
+        recorder = nil
+        isRecording = false
+        resetMeterLevels()
+
+        defer { activeRecordingURL = nil }
+
+        guard let url = activeRecordingURL else { return nil }
+
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            // Non-fatal — file is still valid for transcription.
+        }
+
+        return url
+    }
+
+    func cancelRecording() {
+        stopMeteringTimer()
+        recorder?.stop()
+        recorder = nil
+        isRecording = false
+        resetMeterLevels()
+
+        if let url = activeRecordingURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        activeRecordingURL = nil
+
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func startMeteringTimer() {
+        meteringTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.pollMeters()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        meteringTimer = timer
+    }
+
+    private func stopMeteringTimer() {
+        meteringTimer?.invalidate()
+        meteringTimer = nil
+    }
+
+    private func pollMeters() {
+        guard let recorder, recorder.isRecording else { return }
+
+        recorder.updateMeters()
+        let channelPower = recorder.averagePower(forChannel: 0)
+        let normalized = Self.normalizedDecibelLevel(channelPower)
+
+        var levels = meterLevels
+        if levels.count != Self.barCount {
+            levels = Array(repeating: 0.08, count: Self.barCount)
+        }
+
+        levels.removeFirst()
+        levels.append(normalized)
+
+        // Spread the newest sample across neighboring bars for a richer wave silhouette.
+        meterLevels = levels.enumerated().map { index, base in
+            let neighborBias = Float(index) / Float(max(Self.barCount - 1, 1))
+            let blended = (base * 0.72) + (normalized * 0.28 * (1 - abs(neighborBias - 0.5)))
+            return min(max(blended, 0.06), 1.0)
+        }
+    }
+
+    private func resetMeterLevels() {
+        meterLevels = Array(repeating: 0.08, count: Self.barCount)
+    }
+
+    private static func normalizedDecibelLevel(_ decibels: Float) -> Float {
+        // AVAudioRecorder power ranges ~ -160 (silence) to 0 (max).
+        let clamped = min(max(decibels, -60), 0)
+        return (clamped + 60) / 60
+    }
+
+    enum AudioRecorderError: Error {
+        case failedToStart
+    }
+}
+
+// MARK: - Speech File Transcription Bridge
+
+@MainActor
+enum SpeechFileTranscriptionBridge {
+    static func transcribe(
+        url: URL,
+        locale: Locale = .current,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+            completion(.failure(TranscriptionError.recognizerUnavailable))
+            return
+        }
+
+        let request = SFSpeechURLRecognitionRequest(url: url)
+        request.shouldReportPartialResults = false
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+
+        final class CompletionGate: @unchecked Sendable {
+            var didComplete = false
+        }
+        let gate = CompletionGate()
+
+        recognizer.recognitionTask(with: request) { result, error in
+            if gate.didComplete { return }
+
+            if let error {
+                gate.didComplete = true
+                DispatchQueue.main.async {
+                    completion(.failure(error))
+                }
+                return
+            }
+
+            guard let result, result.isFinal else { return }
+
+            gate.didComplete = true
+            DispatchQueue.main.async {
+                completion(.success(result.bestTranscription.formattedString))
+            }
+        }
+    }
+
+    enum TranscriptionError: Error {
+        case recognizerUnavailable
+    }
+}
+
+// MARK: - Simulator Speech Fallback
+
+private enum SimulatorVoiceMock {
+    static let testingPhrase = "Spent 25 on gas"
+
+    static var isActive: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    static func fallbackTranscript(for result: Result<String, Error>) -> String? {
+        guard isActive else { return nil }
+
+        switch result {
+        case .success(let transcript):
+            let clean = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? testingPhrase : clean
+        case .failure:
+            return testingPhrase
+        }
+    }
+}
+
+// MARK: - Assistant Chat View
+
+struct AssistantChatView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Bindable var userSettings: UserProfileSettings
+    let selectedMonthDate: Date
+
+    @Query private var expenseStreams: [ExpenseStream]
+    @Query private var revenueStreams: [RevenueStream]
+
+    @State private var chatHistory: [ChatMessage] = []
+    @State private var inputMessage: String = ""
+    @FocusState private var isInputFieldFocused: Bool
+    @State private var isWelcomeHiddenForSession = false
+    @State private var isShowingWelcomeDismissDialog = false
+
+    @State private var pendingContext: AIFollowUpContext = .none
+    @State private var pendingTransactionCache: [PendingEntry] = []
+    @State private var offTopicTurnCount: Int = 0
+    @State private var panelMode: VaultPanelMode = .assistant
+    @State private var isEvaluatingBiometrics: Bool = false
+    @State private var lastAuthTime: Date?
+
+    private static let biometricSessionDuration: TimeInterval = 300
+
+    private static let vaultCoral = Color(red: 0.9, green: 0.35, blue: 0.3)
+    private static let dashboardOrange = AppAssetPalette().inflowRecurrent
+    private static let dashboardPurple = AppAssetPalette().outflowRecurrent
+    private static let vaultDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    @State private var isRecordingVoice: Bool = false
+    @State private var isShowingRecordingSheet: Bool = false
+    @State private var isTranscribingVoice: Bool = false
+    @StateObject private var audioRecorder = AudioRecorderManager()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Vault Panel", selection: $panelMode) {
+                ForEach(VaultPanelMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+            .onChange(of: panelMode) { _, _ in
+                HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+            }
+
+            switch panelMode {
+            case .assistant:
+                assistantTimelineView
+                bottomActionRowContainer
+            case .vaultRecords:
+                vaultRecordsLedgerView
+            }
+        }
+        .navigationTitle("assistant.title")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $isShowingRecordingSheet, onDismiss: {
+            if audioRecorder.isRecording {
+                audioRecorder.cancelRecording()
+            }
+            isRecordingVoice = false
+            isTranscribingVoice = false
+        }) {
+            VoiceRecordingSheet(
+                recorder: audioRecorder,
+                isTranscribing: isTranscribingVoice,
+                onSubmit: { submitVoiceRecording() }
+            )
+            .presentationDetents([.height(220)])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(.ultraThinMaterial)
+        }
+        .confirmationDialog(
+            String(localized: "assistant.welcome_dismiss_title"),
+            isPresented: $isShowingWelcomeDismissDialog,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: "assistant.welcome_hide_for_now")) {
+                hideWelcomeForCurrentSession()
+            }
+            Button(String(localized: "assistant.welcome_hide_permanently"), role: .destructive) {
+                hideWelcomePermanently()
+            }
+            Button(String(localized: "alert.cancel"), role: .cancel) { }
+        } message: {
+            Text("assistant.welcome_dismiss_message")
+        }
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                if panelMode == .assistant {
+                    isInputFieldFocused = true
+                }
+            }
+        }
+    }
+
+    private var shouldShowWelcomeCard: Bool {
+        userSettings.isWelcomeMessageVisible && !isWelcomeHiddenForSession
+    }
+
+    private func hideWelcomeForCurrentSession() {
+        userSettings.welcomeMessageStatus = "visible"
+        isWelcomeHiddenForSession = true
+    }
+
+    private func hideWelcomePermanently() {
+        userSettings.welcomeMessageStatus = "hidden"
+        isWelcomeHiddenForSession = true
+        try? modelContext.save()
+    }
+
+    private var vaultLedgerEntries: [VaultLedgerEntry] {
+        var entries: [VaultLedgerEntry] = []
+
+        for stream in expenseStreams where stream.isAIGenerated {
+            entries.append(
+                VaultLedgerEntry(
+                    id: stream.id,
+                    amount: stream.amount,
+                    isIncome: false,
+                    categoryName: stream.mainCategory.localizedTitle,
+                    timestamp: stream.startDate,
+                    sourcePhrase: stream.aiSourcePhrase
+                )
+            )
+        }
+
+        for stream in revenueStreams where stream.isAIGenerated {
+            entries.append(
+                VaultLedgerEntry(
+                    id: stream.id,
+                    amount: stream.grossAmount,
+                    isIncome: true,
+                    categoryName: stream.sourceType.localizedTitle,
+                    timestamp: stream.startDate,
+                    sourcePhrase: stream.aiSourcePhrase
+                )
+            )
+        }
+
+        return entries.sorted { $0.timestamp > $1.timestamp }
+    }
+
+    private var assistantTimelineView: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 14) {
+                    if shouldShowWelcomeCard {
+                        welcomeGuidanceCard
+                            .padding(.bottom, 4)
+                    }
+
+                    ForEach(chatHistory) { message in
+                        HStack(alignment: .bottom, spacing: 0) {
+                            if message.isUser { Spacer(minLength: 48) }
+
+                            chatBubble(for: message)
+
+                            if !message.isUser { Spacer(minLength: 48) }
+                        }
+                        .id(message.id)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .contentShape(Rectangle())
+            .background(Color(.systemGroupedBackground).opacity(0.35))
+            .onReceive(Just(chatHistory.count)) { _ in
+                if let lastMessage = chatHistory.last {
+                    withAnimation {
+                        proxy.scrollTo(lastMessage.id, anchor: .bottom)
+                    }
+                }
+            }
+        }
+    }
+
+    private var welcomeGuidanceCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Spacer()
+                Button {
+                    isShowingWelcomeDismissDialog = true
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background {
+                            Circle()
+                                .fill(Color.white.opacity(0.35))
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "assistant.welcome_dismiss_title"))
+            }
+
+            Text("assistant.welcome")
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .lineSpacing(5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
+        .liquidGlassCard()
+    }
+
+    private func chatBubble(for message: ChatMessage) -> some View {
+        Text(message.text)
+            .font(.subheadline)
+            .foregroundColor(.primary)
+            .lineSpacing(4)
+            .multilineTextAlignment(message.isUser ? .trailing : .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 280, alignment: message.isUser ? .trailing : .leading)
+            .background {
+                bubbleGlassBackground(for: message)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(
+                        bubbleBorderColor(for: message),
+                        lineWidth: message.tone == .warning ? 1.5 : 1
+                    )
+            }
+            .shadow(color: bubbleShadowColor(for: message), radius: 10, x: 0, y: 5)
+    }
+
+    @ViewBuilder
+    private func bubbleGlassBackground(for message: ChatMessage) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
+        switch message.tone {
+        case .user:
+            shape
+                .fill(Color.blue.opacity(0.12))
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                }
+                .clipShape(shape)
+
+        case .assistantStandard:
+            shape.fill(.ultraThinMaterial)
+
+        case .incomeConfirmation:
+            shape
+                .fill(Self.dashboardOrange.opacity(0.18))
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                }
+                .clipShape(shape)
+
+        case .expenseConfirmation:
+            shape
+                .fill(Self.dashboardPurple.opacity(0.18))
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                }
+                .clipShape(shape)
+
+        case .warning:
+            shape
+                .fill(Color.red.opacity(0.15))
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                }
+                .clipShape(shape)
+        }
+    }
+
+    private func bubbleBorderColor(for message: ChatMessage) -> Color {
+        switch message.tone {
+        case .user:
+            return Color.blue.opacity(0.28)
+        case .assistantStandard:
+            return Color.white.opacity(0.62)
+        case .incomeConfirmation:
+            return Self.dashboardOrange.opacity(0.42)
+        case .expenseConfirmation:
+            return Self.dashboardPurple.opacity(0.42)
+        case .warning:
+            return Color.red.opacity(0.45)
+        }
+    }
+
+    private func bubbleShadowColor(for message: ChatMessage) -> Color {
+        switch message.tone {
+        case .user:
+            return Color.blue.opacity(0.08)
+        case .incomeConfirmation:
+            return Self.dashboardOrange.opacity(0.10)
+        case .expenseConfirmation:
+            return Self.dashboardPurple.opacity(0.10)
+        case .warning:
+            return Color.red.opacity(0.08)
+        case .assistantStandard:
+            return Color.black.opacity(0.05)
+        }
+    }
+
+    private var vaultRecordsLedgerView: some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            if vaultLedgerEntries.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "tray")
+                        .font(.title2)
+                        .foregroundColor(.secondary)
+                    Text("No AI vault records yet.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    Text("Logged assistant entries will appear here.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 280)
+                .padding(.vertical, 48)
+                .contentShape(Rectangle())
+            } else {
+                LazyVStack(spacing: 12) {
+                    ForEach(vaultLedgerEntries) { entry in
+                        vaultRecordCard(entry)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .padding()
+                .contentShape(Rectangle())
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func vaultRecordCard(_ entry: VaultLedgerEntry) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(formattedVaultAmount(entry))
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .foregroundColor(entry.isIncome ? .green : Self.vaultCoral)
+
+                Spacer()
+
+                Text(Self.vaultDateFormatter.string(from: entry.timestamp))
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+
+            Text(entry.categoryName)
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundColor(.primary)
+
+            if !entry.sourcePhrase.isEmpty {
+                Text("\"\(entry.sourcePhrase)\"")
+                    .font(.caption)
+                    .italic()
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.tertiarySystemGroupedBackground))
+                    .cornerRadius(10)
+            }
+        }
+        .padding(14)
+        .liquidGlassCard()
+    }
+
+    private func formattedVaultAmount(_ entry: VaultLedgerEntry) -> String {
+        let symbol = userSettings.selectedCurrencySymbol
+        let value = entry.amount.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f", entry.amount)
+            : String(format: "%.2f", entry.amount)
+        let arrow = entry.isIncome ? "↑" : "↓"
+        return "\(symbol)\(value) \(arrow)"
+    }
+
+    private var bottomActionRowContainer: some View {
+        HStack(spacing: 10) {
+            Button(action: { startLiveVoiceAudioCapture() }) {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.primary.opacity(0.85))
+                    .frame(width: 40, height: 40)
+            }
+            .accessibilityLabel(String(localized: "assistant.voice_input"))
+
+            TextField("assistant.input_placeholder", text: $inputMessage)
+                .font(.subheadline)
+                .focused($isInputFieldFocused)
+                .submitLabel(.send)
+                .onSubmit { sendMessageEngine() }
+
+            Button(action: { sendMessageEngine() }) {
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(
+                        inputMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? Color.secondary
+                            : Color.primary.opacity(0.85)
+                    )
+            }
+            .disabled(inputMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background {
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+        }
+        .overlay {
+            Capsule(style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.55),
+                            Color.white.opacity(0.18),
+                            Color.white.opacity(0.4),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+        }
+        .shadow(color: Color.black.opacity(0.06), radius: 12, x: 0, y: 6)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color(.systemGroupedBackground).opacity(0.2))
+    }
+
+    // MARK: - Message Dispatch
+
+    private func sendMessageEngine() {
+        let cleanInput = inputMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanInput.isEmpty else { return }
+
+        inputMessage = ""
+        injectUserMessageAndEvaluate(cleanInput)
+    }
+
+    /// Single entry point for typed or voice text — always lands in chat history before NLP.
+    private func injectUserMessageAndEvaluate(_ text: String) {
+        let cleanInput = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanInput.isEmpty else { return }
+
+        chatHistory.append(ChatMessage(isUser: true, text: cleanInput))
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            evaluateInputMessageContext(cleanInput)
+        }
+    }
+
+    private func evaluateInputMessageContext(_ text: String) {
+        let batchResult: AssistantBatchResult
+
+        if !pendingTransactionCache.isEmpty {
+            let resolution = AssistantNLPEngine.resolvePendingTransactionCache(
+                text,
+                cache: pendingTransactionCache,
+                currencySymbol: userSettings.selectedCurrencySymbol
+            )
+            pendingTransactionCache = resolution.remaining
+            batchResult = resolution.result
+            pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
+            applyBatchResult(batchResult, fromPendingCacheResolution: true)
+            return
+        }
+
+        if pendingContext != .none {
+            batchResult = AssistantNLPEngine.resolveFollowUp(
+                text,
+                context: pendingContext,
+                currencySymbol: userSettings.selectedCurrencySymbol
+            )
+        } else {
+            batchResult = AssistantNLPEngine.parseUserMessage(
+                text,
+                currencySymbol: userSettings.selectedCurrencySymbol,
+                offTopicTurnCount: offTopicTurnCount,
+                expenseStreams: expenseStreams,
+                userSettings: userSettings,
+                selectedMonth: selectedMonthDate
+            )
+        }
+
+        if !batchResult.pendingEntries.isEmpty {
+            pendingTransactionCache.append(contentsOf: batchResult.pendingEntries)
+        }
+
+        pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
+        applyBatchResult(batchResult)
+    }
+
+    private func applyBatchResult(_ result: AssistantBatchResult, fromPendingCacheResolution: Bool = false) {
+        if let secureQuery = result.pendingSecureQuery {
+            authenticateAndDeliverSecureQuery(secureQuery)
+            return
+        }
+
+        switch result.offTopicKind {
+        case .guardrail:
+            offTopicTurnCount = 0
+            appendAssistantMessage(AssistantNLPEngine.guardrailMessageText(), tone: .warning)
+            return
+        case .softRedirect:
+            offTopicTurnCount += 1
+            appendAssistantMessage(AssistantNLPEngine.softRedirectMessage())
+            return
+        case .none:
+            offTopicTurnCount = 0
+        }
+
+        for action in result.commits {
+            commit(action)
+        }
+
+        if !result.commits.isEmpty {
+            HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
+        }
+
+        for confirmation in result.confirmations {
+            appendAssistantMessage(confirmation, tone: ChatMessage.toneForConfirmation(confirmation))
+        }
+
+        for report in result.statusReports {
+            appendAssistantMessage(report)
+        }
+
+        if let question = result.followUpQuestion {
+            appendAssistantMessage(question, tone: .warning)
+        }
+
+        if !result.warnings.isEmpty, pendingTransactionCache.isEmpty {
+            let warningBody = result.warnings.joined(separator: "\n")
+            appendAssistantMessage("Pending entries:\n\(warningBody)", isWarning: true)
+        } else if !pendingTransactionCache.isEmpty {
+            appendPendingBatchWarningCard()
+        }
+
+        if result.commits.isEmpty,
+           result.confirmations.isEmpty,
+           result.statusReports.isEmpty,
+           result.pendingSecureQuery == nil,
+           result.followUpQuestion == nil,
+           result.warnings.isEmpty,
+           result.offTopicKind == .none,
+           pendingContext == .none,
+           pendingTransactionCache.isEmpty,
+           !fromPendingCacheResolution {
+            appendAssistantMessage(
+                "Please include an amount and category to log an entry, or ask to break down streams, check runway health, or review a category budget status.",
+                tone: .warning
+            )
+        }
+    }
+
+    private func appendPendingBatchWarningCard() {
+        let warningBody = pendingTransactionCache
+            .map(\.warningLine)
+            .joined(separator: "\n")
+        appendAssistantMessage("Still pending:\n\(warningBody)", tone: .warning)
+    }
+
+    private func authenticateAndDeliverSecureQuery(_ route: SecureQueryRoute) {
+        guard !isEvaluatingBiometrics else { return }
+
+        if isBiometricSessionValid {
+            deliverSecureReport(for: route)
+            return
+        }
+
+        let context = LAContext()
+        var error: NSError?
+
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            appendAssistantMessage(
+                "🔒 Access Denied: Please authenticate via Face ID to view your secure budget status numbers.",
+                tone: .warning
+            )
+            return
+        }
+
+        isEvaluatingBiometrics = true
+
+        context.evaluatePolicy(
+            .deviceOwnerAuthentication,
+            localizedReason: "Authenticate to view your secure budget status."
+        ) { success, _ in
+            DispatchQueue.main.async {
+                self.isEvaluatingBiometrics = false
+
+                if success {
+                    HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
+                    self.lastAuthTime = Date()
+                    self.deliverSecureReport(for: route)
+                } else {
+                    self.appendAssistantMessage(
+                        "🔒 Access Denied: Please authenticate via Face ID to view your secure budget status numbers.",
+                        tone: .warning
+                    )
+                }
+            }
+        }
+    }
+
+    private func deliverSecureReport(for route: SecureQueryRoute) {
+        if let report = AssistantNLPEngine.deliverSecureReport(
+            for: route,
+            currencySymbol: userSettings.selectedCurrencySymbol,
+            expenseStreams: expenseStreams,
+            revenueStreams: revenueStreams,
+            userSettings: userSettings,
+            selectedMonth: selectedMonthDate
+        ) {
+            appendAssistantMessage(report)
+        } else {
+            appendAssistantMessage(
+                "I couldn't match that question to a category or time period. Try asking to break down your income streams, check runway health, or ask about a specific category."
+            )
+        }
+    }
+
+    private var isBiometricSessionValid: Bool {
+        guard let lastAuthTime else { return false }
+        return Date().timeIntervalSince(lastAuthTime) < Self.biometricSessionDuration
+    }
+
+    private func appendAssistantMessage(_ text: String, tone: ChatBubbleTone? = nil, isWarning: Bool = false) {
+        chatHistory.append(ChatMessage(isUser: false, text: text, tone: tone, isWarning: isWarning))
+    }
+
+    // MARK: - SwiftData Commits
+
+    private func commit(_ action: AssistantCommitAction) {
+        switch action {
+        case .expense(let amount, let subcategory, let cadence, let frequency, let sourcePhrase):
+            let expense = ExpenseStream(
+                mainCategory: subcategory.parentCategory,
+                subCategory: subcategory.rawValue,
+                amount: amount,
+                cadence: cadence,
+                frequency: frequency,
+                startDate: Date(),
+                endDate: nil,
+                isAIGenerated: true,
+                aiSourcePhrase: sourcePhrase
+            )
+            userSettings.attachExpenseStream(expense)
+            modelContext.insert(expense)
+
+        case .revenue(let amount, let source, let cadence, let frequency, let sourcePhrase):
+            let revenue = RevenueStream(
+                name: String(localized: "assistant.ai_entry_prefix \(source.localizedTitle)"),
+                sourceType: source,
+                grossAmount: amount,
+                isTaxed: false,
+                taxPercentage: 0.0,
+                cadence: cadence,
+                frequency: frequency,
+                startDate: Date(),
+                endDate: nil,
+                isAIGenerated: true,
+                aiSourcePhrase: sourcePhrase
+            )
+            userSettings.attachRevenueStream(revenue)
+            modelContext.insert(revenue)
+        }
+
+        try? modelContext.save()
+    }
+
+    // MARK: - Voice Capture
+
+    private func startLiveVoiceAudioCapture() {
+        HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+        isInputFieldFocused = false
+
+        AudioRecorderManager.requestSpeechPermission { speechGranted in
+            guard speechGranted else {
+                appendAssistantMessage(String(localized: "assistant.voice_permission"), tone: .warning)
+                return
+            }
+
+            AudioRecorderManager.requestMicrophonePermission { microphoneGranted in
+                guard microphoneGranted else {
+                    appendAssistantMessage(String(localized: "assistant.voice_permission"), tone: .warning)
+                    return
+                }
+
+                isShowingRecordingSheet = true
+
+                do {
+                    try audioRecorder.startRecording()
+                    isRecordingVoice = true
+                } catch {
+                    isShowingRecordingSheet = false
+                    appendAssistantMessage(String(localized: "assistant.voice_permission"), tone: .warning)
+                }
+            }
+        }
+    }
+
+    private func submitVoiceRecording() {
+        guard !isTranscribingVoice else { return }
+
+        guard let recordingURL = audioRecorder.stopRecording() else {
+            isShowingRecordingSheet = false
+            isRecordingVoice = false
+            return
+        }
+
+        isRecordingVoice = false
+        isTranscribingVoice = true
+
+        SpeechFileTranscriptionBridge.transcribe(url: recordingURL) { result in
+            defer {
+                try? FileManager.default.removeItem(at: recordingURL)
+            }
+
+            processVoiceTranscriptionResult(result)
+        }
+    }
+
+    private func processVoiceTranscriptionResult(_ result: Result<String, Error>) {
+        isTranscribingVoice = false
+        isShowingRecordingSheet = false
+
+        let resolvedTranscript: String? = {
+            if let simulatorTranscript = SimulatorVoiceMock.fallbackTranscript(for: result) {
+                return simulatorTranscript
+            }
+
+            switch result {
+            case .success(let transcript):
+                let clean = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+                return clean.isEmpty ? nil : clean
+            case .failure:
+                return nil
+            }
+        }()
+
+        guard let resolvedTranscript, !resolvedTranscript.isEmpty else {
+            switch result {
+            case .success:
+                appendAssistantMessage(String(localized: "assistant.voice_empty"), tone: .warning)
+            case .failure:
+                appendAssistantMessage(String(localized: "assistant.voice_transcription_failed"), tone: .warning)
+            }
+            return
+        }
+
+        injectUserMessageAndEvaluate(resolvedTranscript)
+    }
+}
+
+// MARK: - Voice Recording Sheet
+
+private struct VoiceRecordingSheet: View {
+    @ObservedObject var recorder: AudioRecorderManager
+    let isTranscribing: Bool
+    let onSubmit: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Capsule()
+                .fill(Color.secondary.opacity(0.35))
+                .frame(width: 36, height: 5)
+                .padding(.top, 10)
+
+            if isTranscribing {
+                ProgressView("assistant.voice_transcribing")
+                    .font(.caption)
+            } else {
+                Text(recorder.isRecording
+                    ? String(localized: "assistant.listening")
+                    : String(localized: "assistant.voice_ready"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            LiveAudioWaveformView(levels: recorder.meterLevels, isActive: recorder.isRecording && !isTranscribing)
+                .padding(.horizontal, 24)
+
+            Button(action: onSubmit) {
+                Text("assistant.voice_done")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 12)
+                    .background(Color.purple)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .disabled(isTranscribing)
+            .padding(.bottom, 12)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Live Audio Waveform Visualizer
+
+private struct LiveAudioWaveformView: View {
+    let levels: [Float]
+    let isActive: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 5) {
+            ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color.orange.opacity(isActive ? 0.85 : 0.45),
+                                Color.pink.opacity(isActive ? 0.55 : 0.30),
+                            ],
+                            startPoint: .bottom,
+                            endPoint: .top
+                        )
+                    )
+                    .frame(width: 4, height: barHeight(for: level))
+                    .animation(.easeOut(duration: 0.08), value: level)
+            }
+        }
+        .frame(height: 72)
+    }
+
+    private func barHeight(for level: Float) -> CGFloat {
+        let clamped = CGFloat(min(max(level, 0.06), 1.0))
+        return 10 + clamped * 54
+    }
+}
+
+#Preview {
+    @MainActor in
+    AssistantChatView(
+        userSettings: PreviewModelContainer.defaultSettings,
+        selectedMonthDate: Date()
+    )
+    .modelContainer(PreviewModelContainer.shared)
+}
