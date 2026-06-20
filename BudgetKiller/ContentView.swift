@@ -197,17 +197,7 @@ private struct ContentRoot: View {
                     .ignoresSafeArea()
 
                 VStack(spacing: 12) {
-                    Picker("picker.app_mode", selection: $selectedMode) {
-                        ForEach(AppMode.allCases) { mode in
-                            appModePickerLabel(for: mode)
-                                .tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .onChange(of: selectedMode) { _, _ in
-                        HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
-                    }
+                    appModeSegmentBar
 
                     switch selectedMode {
                     case .home:
@@ -274,12 +264,46 @@ private struct ContentRoot: View {
         authenticateForBoot()
     }
 
+    private var appModeSegmentBar: some View {
+        HStack(spacing: 2) {
+            ForEach(AppMode.allCases) { mode in
+                Button {
+                    guard selectedMode != mode else { return }
+                    selectedMode = mode
+                    HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+                } label: {
+                    appModeSegmentLabel(for: mode)
+                        .font(.footnote.weight(selectedMode == mode ? .semibold : .regular))
+                        .foregroundStyle(selectedMode == mode ? Color.primary : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background {
+                            if selectedMode == mode {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color(.systemBackground))
+                                    .shadow(color: Color.black.opacity(0.06), radius: 1, x: 0, y: 1)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(mode == .vault ? "\(mode.localizedTitle), Beta" : mode.localizedTitle)
+                .accessibilityAddTraits(selectedMode == mode ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Color(.tertiarySystemFill))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(.horizontal)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "picker.app_mode"))
+    }
+
     @ViewBuilder
-    private func appModePickerLabel(for mode: AppMode) -> some View {
+    private func appModeSegmentLabel(for mode: AppMode) -> some View {
         if mode == .vault {
             HStack(spacing: 4) {
                 Text(mode.localizedTitle)
-                Text("BETA")
+                Text(verbatim: "BETA")
                     .font(.system(size: 10, weight: .bold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
