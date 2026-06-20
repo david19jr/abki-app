@@ -199,7 +199,7 @@ private struct ContentRoot: View {
                 VStack(spacing: 12) {
                     Picker("picker.app_mode", selection: $selectedMode) {
                         ForEach(AppMode.allCases) { mode in
-                            Text(mode.localizedTitle)
+                            appModePickerLabel(for: mode)
                                 .tag(mode)
                         }
                     }
@@ -272,6 +272,23 @@ private struct ContentRoot: View {
 
         guard !isBootAuthenticated else { return }
         authenticateForBoot()
+    }
+
+    @ViewBuilder
+    private func appModePickerLabel(for mode: AppMode) -> some View {
+        if mode == .vault {
+            HStack(spacing: 4) {
+                Text(mode.localizedTitle)
+                Text("BETA")
+                    .font(.system(size: 10, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.purple.opacity(0.15))
+                    .cornerRadius(4)
+            }
+        } else {
+            Text(mode.localizedTitle)
+        }
     }
 
     private func authenticateForBoot() {

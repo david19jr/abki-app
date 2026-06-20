@@ -2023,6 +2023,7 @@ struct AssistantChatView: View {
     @FocusState private var isInputFieldFocused: Bool
     @State private var isWelcomeHiddenForSession = false
     @State private var isShowingWelcomeDismissDialog = false
+    @State private var isFreeBetaBannerVisible = true
 
     @State private var pendingContext: AIFollowUpContext = .none
     @State private var pendingTransactionCache: [PendingEntry] = []
@@ -2061,6 +2062,12 @@ struct AssistantChatView: View {
             .padding(.bottom, 4)
             .onChange(of: panelMode) { _, _ in
                 HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+            }
+
+            if isFreeBetaBannerVisible {
+                freeBetaVaultBanner
+                    .padding(.horizontal)
+                    .padding(.bottom, 6)
             }
 
             switch panelMode {
@@ -2195,6 +2202,47 @@ struct AssistantChatView: View {
                 }
             }
         }
+    }
+
+    private var freeBetaVaultBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "sparkles")
+                .font(.caption)
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [Color.purple, Color(red: 0.95, green: 0.75, blue: 0.2)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .padding(.top, 1)
+
+            Text("assistant.free_beta_banner")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+                withAnimation(.easeOut(duration: 0.2)) {
+                    isFreeBetaBannerVisible = false
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+                    .background {
+                        Circle()
+                            .fill(Color.white.opacity(0.35))
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "assistant.free_beta_dismiss"))
+        }
+        .padding(12)
+        .liquidGlassCard()
     }
 
     private var welcomeGuidanceCard: some View {

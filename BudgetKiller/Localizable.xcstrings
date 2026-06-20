@@ -1084,6 +1084,52 @@
         }
       }
     },
+    "assistant.free_beta_banner" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI Vault is currently in Free Beta. Enjoy hands-free vocal ledger recording as we continually refine your intelligent financial guardian!"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI Vault está en Beta Gratuita. Disfruta del registro vocal del libro contable mientras perfeccionamos tu guardián financiero inteligente."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O AI Vault está em Beta Gratuito. Aproveite o registro vocal do livro-caixa enquanto refinamos seu guardião financeiro inteligente!"
+          }
+        }
+      }
+    },
+    "assistant.free_beta_dismiss" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss beta banner"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar banner beta"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar banner beta"
+          }
+        }
+      }
+    },
     "assistant.title" : {
       "extractionState" : "manual",
       "localizations" : {
