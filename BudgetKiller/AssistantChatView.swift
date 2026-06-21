@@ -1778,6 +1778,39 @@ private struct AssistantNLPEngine {
 
 // MARK: - Audio Recorder Manager
 
+// MARK: - Voice Capture Pre-Flight
+
+enum VoiceCapturePreflight {
+    enum Status {
+        case ready
+        case needsAuthorization
+        case unavailable
+    }
+
+    static func status() -> Status {
+        let speechStatus = SFSpeechRecognizer.authorizationStatus()
+        let micStatus = AVAudioSession.sharedInstance().recordPermission
+
+        if speechStatus == .denied || speechStatus == .restricted {
+            return .unavailable
+        }
+
+        if micStatus == .denied {
+            return .unavailable
+        }
+
+        guard let recognizer = SFSpeechRecognizer(locale: Locale.current), recognizer.isAvailable else {
+            return .unavailable
+        }
+
+        if speechStatus == .notDetermined || micStatus == .undetermined {
+            return .needsAuthorization
+        }
+
+        return .ready
+    }
+}
+
 @MainActor
 final class AudioRecorderManager: ObservableObject {
     static let barCount = 24
@@ -2024,6 +2057,8 @@ struct AssistantChatView: View {
     @State private var isWelcomeHiddenForSession = false
     @State private var isShowingWelcomeDismissDialog = false
     @State private var isFreeBetaBannerVisible = true
+    @State private var isVoiceUnavailableBannerVisible = false
+    @State private var voiceUnavailableBannerDismissWorkItem: DispatchWorkItem?
 
     @State private var pendingContext: AIFollowUpContext = .none
     @State private var pendingTransactionCache: [PendingEntry] = []
@@ -2076,6 +2111,15 @@ struct AssistantChatView: View {
                 bottomActionRowContainer
             case .vaultRecords:
                 vaultRecordsLedgerView
+            }
+        }
+        .overlay(alignment: .top) {
+            if isVoiceUnavailableBannerVisible {
+                voiceInputUnavailableBanner
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(2)
             }
         }
         .navigationTitle("assistant.title")
@@ -2243,6 +2287,24 @@ struct AssistantChatView: View {
         }
         .padding(12)
         .liquidGlassCard()
+    }
+
+    private var voiceInputUnavailableBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "mic.slash.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .padding(.top, 1)
+
+            Text("assistant.voice_unavailable_banner")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(12)
+        .liquidGlassCard()
+        .accessibilityLabel(String(localized: "assistant.voice_unavailable_banner"))
     }
 
     private var welcomeGuidanceCard: some View {
@@ -2748,29 +2810,66 @@ struct AssistantChatView: View {
         HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
         isInputFieldFocused = false
 
+        switch VoiceCapturePreflight.status() {
+        case .unavailable:
+            presentVoiceInputUnavailableBanner()
+        case .needsAuthorization:
+            requestVoiceCaptureAuthorizationAndStart()
+        case .ready:
+            presentVoiceRecordingSheet()
+        }
+    }
+
+    private func requestVoiceCaptureAuthorizationAndStart() {
         AudioRecorderManager.requestSpeechPermission { speechGranted in
             guard speechGranted else {
-                appendAssistantMessage(String(localized: "assistant.voice_permission"), tone: .warning)
+                presentVoiceInputUnavailableBanner()
                 return
             }
 
             AudioRecorderManager.requestMicrophonePermission { microphoneGranted in
                 guard microphoneGranted else {
-                    appendAssistantMessage(String(localized: "assistant.voice_permission"), tone: .warning)
+                    presentVoiceInputUnavailableBanner()
                     return
                 }
 
-                isShowingRecordingSheet = true
-
-                do {
-                    try audioRecorder.startRecording()
-                    isRecordingVoice = true
-                } catch {
-                    isShowingRecordingSheet = false
-                    appendAssistantMessage(String(localized: "assistant.voice_permission"), tone: .warning)
+                switch VoiceCapturePreflight.status() {
+                case .ready:
+                    presentVoiceRecordingSheet()
+                case .unavailable, .needsAuthorization:
+                    presentVoiceInputUnavailableBanner()
                 }
             }
         }
+    }
+
+    private func presentVoiceRecordingSheet() {
+        isShowingRecordingSheet = true
+
+        do {
+            try audioRecorder.startRecording()
+            isRecordingVoice = true
+        } catch {
+            isShowingRecordingSheet = false
+            isRecordingVoice = false
+            presentVoiceInputUnavailableBanner()
+        }
+    }
+
+    private func presentVoiceInputUnavailableBanner() {
+        voiceUnavailableBannerDismissWorkItem?.cancel()
+
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+            isVoiceUnavailableBannerVisible = true
+        }
+
+        let dismissWorkItem = DispatchWorkItem {
+            withAnimation(.easeOut(duration: 0.25)) {
+                isVoiceUnavailableBannerVisible = false
+            }
+        }
+        voiceUnavailableBannerDismissWorkItem = dismissWorkItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: dismissWorkItem)
     }
 
     private func submitVoiceRecording() {
