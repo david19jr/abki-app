@@ -2413,12 +2413,7 @@ struct AssistantChatView: View {
                 pendingQuoteReplyCapsule(quotedReply)
             }
 
-            Text(message.text)
-                .font(.subheadline)
-                .foregroundColor(.primary)
-                .lineSpacing(4)
-                .multilineTextAlignment(message.isUser ? .trailing : .leading)
-                .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
+            chatBubbleDescriptionText(for: message)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -2434,6 +2429,22 @@ struct AssistantChatView: View {
                 )
         }
         .shadow(color: bubbleShadowColor(for: message), radius: 10, x: 0, y: 5)
+    }
+
+    @ViewBuilder
+    private func chatBubbleDescriptionText(for message: ChatMessage) -> some View {
+        let description = Text(message.text)
+            .font(.subheadline)
+            .foregroundColor(.primary)
+            .lineSpacing(4)
+            .multilineTextAlignment(message.isUser ? .trailing : .leading)
+            .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
+
+        if message.tone == .warning, message.quotedReply != nil {
+            description.fixedSize(horizontal: false, vertical: true)
+        } else {
+            description
+        }
     }
 
     private func pendingQuoteReplyCapsule(_ phrase: String) -> some View {
