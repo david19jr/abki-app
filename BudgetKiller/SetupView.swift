@@ -550,6 +550,10 @@ private struct SecureAnalyticsDashboard: View {
     @State private var cashStatusChartMode: CashStatusChartMode = .cashAllocation
 
     private let statusCapsuleWidth: CGFloat = 130
+    private let analyticsCardCornerRadius: CGFloat = 16
+    private var analyticsCardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: analyticsCardCornerRadius, style: .continuous)
+    }
 
     private var expenseChartSlices: [ExpenseCategoryChartSlice] {
         categoryTotals.map { total in
@@ -600,17 +604,15 @@ private struct SecureAnalyticsDashboard: View {
                 }
             }
             .padding(12)
-            .background(Color(.secondarySystemGroupedBackground))
-            .cornerRadius(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .blur(radius: isUnlocked ? 0 : 8)
-            .overlay {
-                if !isUnlocked {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(.ultraThinMaterial)
-                }
-            }
 
             if !isUnlocked {
+                analyticsCardShape
+                    .fill(.ultraThinMaterial)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+
                 Button(action: onTapAuthenticate) {
                     VStack(spacing: 6) {
                         Image(systemName: isAuthenticating ? "hourglass" : "faceid")
@@ -621,12 +623,14 @@ private struct SecureAnalyticsDashboard: View {
                             .multilineTextAlignment(.center)
                     }
                     .foregroundColor(.primary)
-                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .buttonStyle(.plain)
                 .disabled(isAuthenticating)
             }
         }
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(analyticsCardShape)
         .accessibilityLabel("analytics.title")
         .accessibilityHint(isUnlocked ? "analytics.unlocked_hint" : "analytics.locked_hint")
         .sheet(isPresented: $showingBudgetTargetsSheet) {
