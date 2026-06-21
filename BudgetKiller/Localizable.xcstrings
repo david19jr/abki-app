@@ -906,19 +906,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "⚠️ Pending Entry Cancelled: A new transaction was detected, so your previous pending entry was cleared."
+            "value" : "⚠️ Pending Entry Cancelled: A new transaction was detected, so your previous pending entry shown above was cleared."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "⚠️ Entrada pendiente cancelada: Se detectó una nueva transacción y se descartó la entrada anterior."
+            "value" : "⚠️ Entrada pendiente cancelada: Se detectó una nueva transacción, por lo que se descartó la entrada pendiente mostrada arriba."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "⚠️ Entrada pendente cancelada: Uma nova transação foi detectada e a entrada anterior foi descartada."
+            "value" : "⚠️ Entrada pendente cancelada: Uma nova transação foi detectada, então a entrada pendente mostrada acima foi descartada."
           }
         }
       }

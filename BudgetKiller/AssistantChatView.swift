@@ -20,11 +20,19 @@ struct ChatMessage: Identifiable {
     let isUser: Bool
     let text: String
     var tone: ChatBubbleTone
+    var quotedReply: String?
     let timestamp: Date = Date()
 
-    init(isUser: Bool, text: String, tone: ChatBubbleTone? = nil, isWarning: Bool = false) {
+    init(
+        isUser: Bool,
+        text: String,
+        tone: ChatBubbleTone? = nil,
+        isWarning: Bool = false,
+        quotedReply: String? = nil
+    ) {
         self.isUser = isUser
         self.text = text
+        self.quotedReply = quotedReply
         if let tone {
             self.tone = tone
         } else if isUser {
@@ -84,6 +92,7 @@ enum AssistantPartialEntry: Equatable {
 struct PendingEntry: Identifiable, Equatable {
     let id: UUID
     var sourcePhrase: String
+    let originalSourcePhrase: String
     var labelHint: String
     var partial: AssistantPartialEntry?
     var expenseCategory: ExpenseCategory?
@@ -115,6 +124,7 @@ struct PendingEntry: Identifiable, Equatable {
     ) {
         self.id = id
         self.sourcePhrase = sourcePhrase
+        self.originalSourcePhrase = sourcePhrase
         self.labelHint = labelHint
         self.partial = partial
         self.expenseCategory = expenseCategory
@@ -2118,6 +2128,7 @@ struct AssistantChatView: View {
 
     @State private var pendingContext: AIFollowUpContext = .none
     @State private var pendingTransactionCache: [PendingEntry] = []
+    @State private var pendingOriginPhrase: String?
     @State private var pendingTimeoutTask: Task<Void, Never>?
     @State private var offTopicTurnCount: Int = 0
     @State private var panelMode: VaultPanelMode = .assistant
@@ -2397,25 +2408,57 @@ struct AssistantChatView: View {
     }
 
     private func chatBubble(for message: ChatMessage) -> some View {
-        Text(message.text)
-            .font(.subheadline)
-            .foregroundColor(.primary)
-            .lineSpacing(4)
-            .multilineTextAlignment(message.isUser ? .trailing : .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 280, alignment: message.isUser ? .trailing : .leading)
-            .background {
-                bubbleGlassBackground(for: message)
+        VStack(alignment: .leading, spacing: 8) {
+            if let quotedReply = message.quotedReply, !quotedReply.isEmpty {
+                pendingQuoteReplyCapsule(quotedReply)
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(
-                        bubbleBorderColor(for: message),
-                        lineWidth: message.tone == .warning ? 1.5 : 1
-                    )
+
+            Text(message.text)
+                .font(.subheadline)
+                .foregroundColor(.primary)
+                .lineSpacing(4)
+                .multilineTextAlignment(message.isUser ? .trailing : .leading)
+                .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 280, alignment: message.isUser ? .trailing : .leading)
+        .background {
+            bubbleGlassBackground(for: message)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(
+                    bubbleBorderColor(for: message),
+                    lineWidth: message.tone == .warning ? 1.5 : 1
+                )
+        }
+        .shadow(color: bubbleShadowColor(for: message), radius: 10, x: 0, y: 5)
+    }
+
+    private func pendingQuoteReplyCapsule(_ phrase: String) -> some View {
+        HStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(Color.red.opacity(0.35))
+                .frame(width: 3)
+                .padding(.vertical, 2)
+
+            HStack(spacing: 5) {
+                Text("↩️")
+                    .font(.caption2)
+                Text("\"\(phrase)\"")
+                    .font(.caption)
+                    .italic()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
             }
-            .shadow(color: bubbleShadowColor(for: message), radius: 10, x: 0, y: 5)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color.black.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     @ViewBuilder
@@ -2650,7 +2693,7 @@ struct AssistantChatView: View {
     private func evaluateInputMessageContext(_ text: String) {
         if pendingContext != .none || !pendingTransactionCache.isEmpty {
             if AssistantNLPEngine.isFreshTransactionInterruption(text) {
-                appendAssistantMessage(String(localized: "assistant.entry_interrupted"), tone: .warning)
+                appendPendingCancellationCard(quotedPhrase: resolvedPendingOriginPhrase())
                 clearPendingTransactionState()
             }
         }
@@ -2666,7 +2709,9 @@ struct AssistantChatView: View {
             pendingTransactionCache = resolution.remaining
             batchResult = resolution.result
             pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
+            notePendingOrigin(from: text, batchResult: batchResult)
             applyBatchResult(batchResult, fromPendingCacheResolution: true)
+            refreshPendingOriginPhraseIfIdle()
             syncPendingTimeoutSchedule()
             return
         }
@@ -2693,13 +2738,61 @@ struct AssistantChatView: View {
         }
 
         pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
+        notePendingOrigin(from: text, batchResult: batchResult)
         applyBatchResult(batchResult)
+        refreshPendingOriginPhraseIfIdle()
         syncPendingTimeoutSchedule()
+    }
+
+    private func notePendingOrigin(from userText: String, batchResult: AssistantBatchResult) {
+        let isEstablishingPending = batchResult.followUpContext != .none
+            || !batchResult.pendingEntries.isEmpty
+            || batchResult.followUpQuestion != nil
+
+        guard isEstablishingPending, pendingOriginPhrase == nil else { return }
+
+        pendingOriginPhrase = userText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func refreshPendingOriginPhraseIfIdle() {
+        if pendingContext == .none && pendingTransactionCache.isEmpty {
+            pendingOriginPhrase = nil
+        }
+    }
+
+    private func resolvedPendingOriginPhrase() -> String? {
+        if let pendingOriginPhrase {
+            let trimmed = pendingOriginPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+
+        if let cachePhrase = pendingTransactionCache.first?.originalSourcePhrase {
+            let trimmed = cachePhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+
+        return pendingContextSourcePhrase()
+    }
+
+    private func pendingContextSourcePhrase() -> String? {
+        switch pendingContext {
+        case .none:
+            return nil
+        case .awaitingCadence(let partial):
+            switch partial {
+            case .expense(_, _, let sourcePhrase), .revenue(_, _, let sourcePhrase):
+                return sourcePhrase
+            }
+        case .awaitingRevenueSource(_, _, _, let sourcePhrase),
+             .awaitingExpenseSubcategory(_, _, _, _, let sourcePhrase):
+            return sourcePhrase
+        }
     }
 
     private func clearPendingTransactionState() {
         pendingContext = .none
         pendingTransactionCache = []
+        pendingOriginPhrase = nil
         cancelPendingTimeout()
     }
 
@@ -2873,6 +2966,18 @@ struct AssistantChatView: View {
 
     private func appendAssistantMessage(_ text: String, tone: ChatBubbleTone? = nil, isWarning: Bool = false) {
         chatHistory.append(ChatMessage(isUser: false, text: text, tone: tone, isWarning: isWarning))
+    }
+
+    private func appendPendingCancellationCard(quotedPhrase: String?) {
+        let trimmedQuote = quotedPhrase?.trimmingCharacters(in: .whitespacesAndNewlines)
+        chatHistory.append(
+            ChatMessage(
+                isUser: false,
+                text: String(localized: "assistant.entry_interrupted"),
+                tone: .warning,
+                quotedReply: trimmedQuote.flatMap { $0.isEmpty ? nil : $0 }
+            )
+        )
     }
 
     // MARK: - SwiftData Commits
