@@ -191,6 +191,8 @@ private struct VaultLedgerEntry: Identifiable {
     let timestamp: Date
     let sourcePhrase: String
     let summaryLine: String?
+    let isFutureProjected: Bool
+    let futureMonthLabel: String?
 }
 
 // MARK: - NLP Engine
@@ -201,6 +203,7 @@ private enum AssistantCommitAction {
         subcategory: ExpenseSubCategory,
         cadence: CashCadence,
         frequency: RecurrenceFrequency,
+        startDate: Date,
         sourcePhrase: String
     )
     case revenue(
@@ -208,6 +211,7 @@ private enum AssistantCommitAction {
         source: RevenueSourceType,
         cadence: CashCadence,
         frequency: RecurrenceFrequency,
+        startDate: Date,
         sourcePhrase: String
     )
 }
@@ -970,6 +974,160 @@ private struct AssistantNLPEngine {
         )
     }
 
+    // MARK: - Timeline Projection Engine
+
+    private struct TimelineProjection {
+        let startDate: Date
+        let monthLabel: String
+    }
+
+    private static let monthTokenTable: [(month: Int, tokens: [String])] = [
+        (1, ["january", "jan"]),
+        (2, ["february", "feb"]),
+        (3, ["march", "mar"]),
+        (4, ["april", "apr"]),
+        (5, ["may"]),
+        (6, ["june", "jun"]),
+        (7, ["july", "jul"]),
+        (8, ["august", "aug"]),
+        (9, ["september", "sep", "sept"]),
+        (10, ["october", "oct"]),
+        (11, ["november", "nov"]),
+        (12, ["december", "dec"]),
+    ]
+
+    private static let nextMonthTemporalPhrases = [
+        "for next month",
+        "in next month",
+        "starting in next month",
+        "starting next month",
+        "next month",
+    ]
+
+    private static func parseTimelineProjection(from text: String, referenceDate: Date = Date()) -> TimelineProjection? {
+        let lower = normalizeSpokenQuery(text)
+        let calendar = Calendar.current
+
+        for phrase in nextMonthTemporalPhrases where containsTemporalPhrase(lower, phrase) {
+            return projectionForMonthOffset(1, from: referenceDate, calendar: calendar)
+        }
+
+        for entry in monthTokenTable {
+            let sortedTokens = entry.tokens.sorted { $0.count > $1.count }
+            for token in sortedTokens {
+                let patterns = [
+                    "starting in \(token)",
+                    "for \(token)",
+                    " in \(token)",
+                    "in \(token)",
+                ]
+
+                guard patterns.contains(where: { containsTemporalPhrase(lower, $0) }) else { continue }
+
+                guard
+                    let startDate = firstDayOfMonth(
+                        month: entry.month,
+                        referenceDate: referenceDate,
+                        calendar: calendar
+                    ),
+                    isFutureCalendarMonth(startDate, referenceDate: referenceDate, calendar: calendar)
+                else { continue }
+
+                return TimelineProjection(
+                    startDate: startDate,
+                    monthLabel: displayMonthName(for: startDate, calendar: calendar)
+                )
+            }
+        }
+
+        return nil
+    }
+
+    static func futureMonthLabel(for startDate: Date, referenceDate: Date = Date()) -> String? {
+        let calendar = Calendar.current
+        guard isFutureCalendarMonth(startDate, referenceDate: referenceDate, calendar: calendar) else {
+            return nil
+        }
+        return displayMonthName(for: startDate, calendar: calendar)
+    }
+
+    private static func resolveTransactionStartDate(from sourcePhrase: String, referenceDate: Date = Date()) -> Date {
+        parseTimelineProjection(from: sourcePhrase, referenceDate: referenceDate)?.startDate ?? Date()
+    }
+
+    private static func containsTemporalPhrase(_ text: String, _ phrase: String) -> Bool {
+        let escaped = NSRegularExpression.escapedPattern(for: phrase)
+        guard let regex = try? NSRegularExpression(pattern: "\\b\(escaped)\\b") else { return false }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.firstMatch(in: text, options: [], range: range) != nil
+    }
+
+    private static func projectionForMonthOffset(
+        _ offset: Int,
+        from referenceDate: Date,
+        calendar: Calendar
+    ) -> TimelineProjection? {
+        guard
+            let targetMonth = calendar.date(byAdding: .month, value: offset, to: referenceDate),
+            let startDate = calendar.date(from: calendar.dateComponents([.year, .month], from: targetMonth))
+        else { return nil }
+
+        return TimelineProjection(
+            startDate: startDate,
+            monthLabel: displayMonthName(for: startDate, calendar: calendar)
+        )
+    }
+
+    private static func firstDayOfMonth(
+        month: Int,
+        referenceDate: Date,
+        calendar: Calendar
+    ) -> Date? {
+        let referenceComponents = calendar.dateComponents([.year, .month], from: referenceDate)
+        guard let currentMonth = referenceComponents.month, let currentYear = referenceComponents.year else {
+            return nil
+        }
+
+        var year = currentYear
+        if month < currentMonth {
+            year += 1
+        }
+
+        var components = DateComponents()
+        components.year = year
+        components.month = month
+        components.day = 1
+        components.hour = 0
+        components.minute = 0
+        components.second = 0
+        return calendar.date(from: components)
+    }
+
+    private static func isFutureCalendarMonth(
+        _ targetStart: Date,
+        referenceDate: Date,
+        calendar: Calendar
+    ) -> Bool {
+        guard
+            let referenceMonthStart = calendar.date(
+                from: calendar.dateComponents([.year, .month], from: referenceDate)
+            ),
+            let targetMonthStart = calendar.date(
+                from: calendar.dateComponents([.year, .month], from: targetStart)
+            )
+        else { return false }
+
+        return targetMonthStart > referenceMonthStart
+    }
+
+    private static func displayMonthName(for date: Date, calendar: Calendar) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale.current
+        formatter.dateFormat = "MMMM"
+        return formatter.string(from: date)
+    }
+
     static func parseUserMessage(
         _ text: String,
         currencySymbol: String,
@@ -1368,6 +1526,7 @@ private struct AssistantNLPEngine {
                     subcategory: subcategory,
                     cadence: cadenceInfo.cadence,
                     frequency: cadenceInfo.frequency,
+                    startDate: resolveTransactionStartDate(from: sourcePhrase),
                     sourcePhrase: sourcePhrase
                 )
                 result.commits = [action]
@@ -1389,6 +1548,7 @@ private struct AssistantNLPEngine {
                     source: source,
                     cadence: cadenceInfo.cadence,
                     frequency: cadenceInfo.frequency,
+                    startDate: resolveTransactionStartDate(from: sourcePhrase),
                     sourcePhrase: sourcePhrase
                 )
                 result.commits = [action]
@@ -1406,6 +1566,7 @@ private struct AssistantNLPEngine {
                 source: source,
                 cadence: cadence,
                 frequency: frequency,
+                startDate: resolveTransactionStartDate(from: sourcePhrase),
                 sourcePhrase: sourcePhrase
             )
             result.commits = [action]
@@ -1418,6 +1579,7 @@ private struct AssistantNLPEngine {
                 subcategory: subcategory,
                 cadence: cadence,
                 frequency: frequency,
+                startDate: resolveTransactionStartDate(from: sourcePhrase),
                 sourcePhrase: sourcePhrase
             )
             result.commits = [action]
@@ -1463,6 +1625,7 @@ private struct AssistantNLPEngine {
 
         let cadenceInfo = parseCadence(from: lower)
         let isRevenue = isRevenueSegment(lower)
+        let startDate = resolveTransactionStartDate(from: segment)
 
         if isRevenue {
             if let source = matchRevenueSource(in: lower) {
@@ -1477,6 +1640,7 @@ private struct AssistantNLPEngine {
                     source: source,
                     cadence: cadenceInfo.cadence,
                     frequency: cadenceInfo.frequency,
+                    startDate: startDate,
                     sourcePhrase: segment
                 ))
             }
@@ -1487,6 +1651,7 @@ private struct AssistantNLPEngine {
                     source: .misc,
                     cadence: .oneTime,
                     frequency: .monthly,
+                    startDate: startDate,
                     sourcePhrase: segment
                 ))
             }
@@ -1518,6 +1683,7 @@ private struct AssistantNLPEngine {
                 subcategory: subcategory,
                 cadence: cadenceInfo.cadence,
                 frequency: cadenceInfo.frequency,
+                startDate: startDate,
                 sourcePhrase: segment
             ))
         }
@@ -2103,12 +2269,20 @@ private struct AssistantNLPEngine {
 
     private static func confirmation(for action: AssistantCommitAction, currencySymbol: String) -> String {
         switch action {
-        case .expense(let amount, let subcategory, let cadence, _, _):
+        case .expense(let amount, let subcategory, let cadence, _, let startDate, _):
             let category = subcategory.parentCategory
-            return "Logged \(currencySymbol)\(formatNumber(amount)) to \(category.localizedTitle) · \(subcategory.localizedTitle) (\(cadence.localizedTitle.lowercased()))."
+            var message = "Logged \(currencySymbol)\(formatNumber(amount)) to \(category.localizedTitle) · \(subcategory.localizedTitle) (\(cadence.localizedTitle.lowercased()))."
+            if let monthLabel = futureMonthLabel(for: startDate) {
+                message += " 🔮 Projected for \(monthLabel)."
+            }
+            return message
 
-        case .revenue(let amount, let source, let cadence, _, _):
-            return "Logged \(currencySymbol)\(formatNumber(amount)) from \(source.localizedTitle) (\(cadence.localizedTitle.lowercased()))."
+        case .revenue(let amount, let source, let cadence, _, let startDate, _):
+            var message = "Logged \(currencySymbol)\(formatNumber(amount)) from \(source.localizedTitle) (\(cadence.localizedTitle.lowercased()))."
+            if let monthLabel = futureMonthLabel(for: startDate) {
+                message += " 🔮 Projected for \(monthLabel)."
+            }
+            return message
         }
     }
 
@@ -2530,11 +2704,19 @@ struct AssistantChatView: View {
         try? modelContext.save()
     }
 
+    private static func vaultFutureProjection(for startDate: Date) -> (isFutureProjected: Bool, futureMonthLabel: String?) {
+        if let monthLabel = AssistantNLPEngine.futureMonthLabel(for: startDate) {
+            return (true, monthLabel)
+        }
+        return (false, nil)
+    }
+
     private var vaultLedgerEntries: [VaultLedgerEntry] {
         var entries: [VaultLedgerEntry] = []
         let profileID = userSettings.id
 
         for record in vaultRecords where record.ownerProfile?.id == profileID || record.ownerProfile == nil {
+            let projection = Self.vaultFutureProjection(for: record.recordedAt)
             entries.append(
                 VaultLedgerEntry(
                     id: record.id,
@@ -2545,12 +2727,15 @@ struct AssistantChatView: View {
                     categoryName: record.categoryName,
                     timestamp: record.recordedAt,
                     sourcePhrase: record.aiSourcePhrase,
-                    summaryLine: record.summaryLine.isEmpty ? nil : record.summaryLine
+                    summaryLine: record.summaryLine.isEmpty ? nil : record.summaryLine,
+                    isFutureProjected: projection.isFutureProjected,
+                    futureMonthLabel: projection.futureMonthLabel
                 )
             )
         }
 
         for stream in expenseStreams where stream.isAIGenerated {
+            let projection = Self.vaultFutureProjection(for: stream.startDate)
             entries.append(
                 VaultLedgerEntry(
                     id: "expense-\(stream.id)",
@@ -2561,12 +2746,15 @@ struct AssistantChatView: View {
                     categoryName: stream.mainCategory.localizedTitle,
                     timestamp: stream.startDate,
                     sourcePhrase: stream.aiSourcePhrase,
-                    summaryLine: nil
+                    summaryLine: nil,
+                    isFutureProjected: projection.isFutureProjected,
+                    futureMonthLabel: projection.futureMonthLabel
                 )
             )
         }
 
         for stream in revenueStreams where stream.isAIGenerated {
+            let projection = Self.vaultFutureProjection(for: stream.startDate)
             entries.append(
                 VaultLedgerEntry(
                     id: "revenue-\(stream.id)",
@@ -2577,7 +2765,9 @@ struct AssistantChatView: View {
                     categoryName: stream.sourceType.localizedTitle,
                     timestamp: stream.startDate,
                     sourcePhrase: stream.aiSourcePhrase,
-                    summaryLine: nil
+                    summaryLine: nil,
+                    isFutureProjected: projection.isFutureProjected,
+                    futureMonthLabel: projection.futureMonthLabel
                 )
             )
         }
@@ -2933,26 +3123,39 @@ struct AssistantChatView: View {
 
     @ViewBuilder
     private func vaultRecordStatusCapsule(for entry: VaultLedgerEntry) -> some View {
-        switch entry.kind {
-        case .update:
-            Text("🔄 UPDATE")
-                .font(.caption2)
-                .fontWeight(.bold)
-                .foregroundColor(.blue)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.blue.opacity(0.15))
-                .clipShape(Capsule())
+        HStack(spacing: 6) {
+            switch entry.kind {
+            case .update:
+                Text("🔄 UPDATE")
+                    .font(.caption2)
+                    .fontWeight(.bold)
+                    .foregroundColor(.blue)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.blue.opacity(0.15))
+                    .clipShape(Capsule())
 
-        case .insert:
-            Text(entry.isIncome ? "↑ INCOME" : "↓ EXPENSE")
-                .font(.caption2)
-                .fontWeight(.bold)
-                .foregroundColor(entry.isIncome ? .green : Self.vaultCoral)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background((entry.isIncome ? Color.green : Self.vaultCoral).opacity(0.15))
-                .clipShape(Capsule())
+            case .insert:
+                Text(entry.isIncome ? "↑ INCOME" : "↓ EXPENSE")
+                    .font(.caption2)
+                    .fontWeight(.bold)
+                    .foregroundColor(entry.isIncome ? .green : Self.vaultCoral)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background((entry.isIncome ? Color.green : Self.vaultCoral).opacity(0.15))
+                    .clipShape(Capsule())
+            }
+
+            if entry.isFutureProjected, let monthLabel = entry.futureMonthLabel {
+                Text("🔮 FUTURE: \(monthLabel)")
+                    .font(.caption2)
+                    .fontWeight(.bold)
+                    .foregroundColor(.purple)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.purple.opacity(0.15))
+                    .clipShape(Capsule())
+            }
         }
     }
 
@@ -3445,14 +3648,14 @@ struct AssistantChatView: View {
 
     private func commit(_ action: AssistantCommitAction) {
         switch action {
-        case .expense(let amount, let subcategory, let cadence, let frequency, let sourcePhrase):
+        case .expense(let amount, let subcategory, let cadence, let frequency, let startDate, let sourcePhrase):
             let expense = ExpenseStream(
                 mainCategory: subcategory.parentCategory,
                 subCategory: subcategory.rawValue,
                 amount: amount,
                 cadence: cadence,
                 frequency: frequency,
-                startDate: Date(),
+                startDate: startDate,
                 endDate: nil,
                 isAIGenerated: true,
                 aiSourcePhrase: sourcePhrase
@@ -3460,7 +3663,7 @@ struct AssistantChatView: View {
             userSettings.attachExpenseStream(expense)
             modelContext.insert(expense)
 
-        case .revenue(let amount, let source, let cadence, let frequency, let sourcePhrase):
+        case .revenue(let amount, let source, let cadence, let frequency, let startDate, let sourcePhrase):
             let revenue = RevenueStream(
                 name: String(localized: "assistant.ai_entry_prefix \(source.localizedTitle)"),
                 sourceType: source,
@@ -3469,7 +3672,7 @@ struct AssistantChatView: View {
                 taxPercentage: 0.0,
                 cadence: cadence,
                 frequency: frequency,
-                startDate: Date(),
+                startDate: startDate,
                 endDate: nil,
                 isAIGenerated: true,
                 aiSourcePhrase: sourcePhrase
