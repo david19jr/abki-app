@@ -752,7 +752,7 @@ private struct AssistantNLPEngine {
 
             case .needsCadence(let partial, let label):
                 if segments.count == 1 {
-                    result.followUpQuestion = "Should \(label) be logged as recurring or one-time?"
+                    result.followUpQuestion = cadenceFollowUpQuestion(for: label)
                     result.followUpContext = .awaitingCadence(partial: partial)
                 } else {
                     result.pendingEntries.append(
@@ -939,11 +939,16 @@ private struct AssistantNLPEngine {
         }
 
         let lower = trimmed.lowercased()
-        let cadenceInfo = parseCadence(from: lower)
-
-        if cadenceInfo.isExplicit {
-            updated.cadence = cadenceInfo.cadence
-            updated.frequency = cadenceInfo.frequency
+        if entry.missingKind == .cadence {
+            let resolved = resolveCadenceForFollowUp(from: trimmed)
+            updated.cadence = resolved.cadence
+            updated.frequency = resolved.frequency
+        } else {
+            let cadenceInfo = parseCadence(from: lower)
+            if cadenceInfo.isExplicit {
+                updated.cadence = cadenceInfo.cadence
+                updated.frequency = cadenceInfo.frequency
+            }
         }
 
         if let amount = extractAmount(from: lower) {
@@ -1061,12 +1066,7 @@ private struct AssistantNLPEngine {
             break
 
         case .awaitingCadence(let partial):
-            let cadenceInfo = parseCadence(from: lower)
-            guard cadenceInfo.isExplicit else {
-                result.followUpQuestion = "Please specify recurring or one-time cadence."
-                result.followUpContext = context
-                return result
-            }
+            let cadenceInfo = resolveCadenceForFollowUp(from: lower)
 
             switch partial {
             case .expense(let amount, let subcategory, let sourcePhrase):
@@ -1300,24 +1300,20 @@ private struct AssistantNLPEngine {
 
     private static func parseCadence(from text: String) -> CadenceInfo {
         let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalized = lower.trimmingCharacters(in: .punctuationCharacters)
 
         let oneTimeMarkers = [
             "one time", "one-time", "onetime", "once", "isolated", "single",
             "non-recurring", "non recurring", "1 time",
+            "only this time", "just once", "is not",
         ]
-        let isOneTime = oneTimeMarkers.contains { lower.contains($0) }
+        let isOneTimeWord = normalized == "no"
+            || normalized == "one"
+            || normalized == "none"
+            || normalized == "1"
+        let isOneTime = isOneTimeWord || oneTimeMarkers.contains { lower.contains($0) }
 
-        let isRecurring = !isOneTime && (
-            lower.contains("recurring")
-            || lower.contains("recurrent")
-            || lower.contains("every")
-            || lower.contains("monthly")
-            || lower.contains("weekly")
-            || lower.contains("biweekly")
-            || lower.contains("bi-weekly")
-            || lower.contains("yearly")
-            || lower.contains("annual")
-        )
+        let isRecurring = !isOneTime && hasRecurrenceTimeline(in: lower)
 
         let explicitCadence = isOneTime || isRecurring
 
@@ -1335,6 +1331,66 @@ private struct AssistantNLPEngine {
         }
 
         return CadenceInfo(cadence: cadence, frequency: frequency, isExplicit: explicitCadence)
+    }
+
+    private static func hasRecurrenceTimeline(in text: String) -> Bool {
+        let lower = text.lowercased()
+        let markers = [
+            "monthly", "weekly", "biweekly", "bi-weekly", "yearly", "annual",
+            "every month", "every week", "every year",
+            "recurring", "recurrent",
+        ]
+        return markers.contains { lower.contains($0) }
+    }
+
+    private static func resolveCadenceForFollowUp(from text: String) -> CadenceInfo {
+        if hasRecurrenceTimeline(in: text) {
+            let parsed = parseCadence(from: text)
+            return CadenceInfo(
+                cadence: .recurring,
+                frequency: parsed.frequency,
+                isExplicit: true
+            )
+        }
+        return CadenceInfo(cadence: .oneTime, frequency: .monthly, isExplicit: true)
+    }
+
+    private static func cadenceFollowUpQuestion(for label: String) -> String {
+        _ = label
+        return String(localized: "assistant.cadence_follow_up")
+    }
+
+    static func isFreshTransactionInterruption(_ text: String) -> Bool {
+        let lower = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard extractAmount(from: lower) != nil else { return false }
+        if isCadenceResolutionReply(lower) { return false }
+        return containsNewTransactionIntent(lower)
+    }
+
+    private static func isCadenceResolutionReply(_ lower: String) -> Bool {
+        if hasRecurrenceTimeline(in: lower) { return true }
+
+        let normalized = lower.trimmingCharacters(in: .punctuationCharacters)
+        let cadenceOnlyReplies = ["no", "none", "one", "1", "once"]
+        if cadenceOnlyReplies.contains(normalized) { return true }
+
+        let oneTimeMarkers = [
+            "one time", "one-time", "just once", "only this time", "is not", "none",
+        ]
+        return oneTimeMarkers.contains { lower.contains($0) }
+    }
+
+    private static func containsNewTransactionIntent(_ lower: String) -> Bool {
+        let transactionMarkers = [
+            "spent", "spend", "paid", "pay ", "cost", "bought", "purchase",
+            "got ", "earned", "made ", "received", "income", "expense",
+            "for rent", "on gas", "on coffee", "log ", "add ",
+        ]
+        if transactionMarkers.contains(where: { lower.contains($0) }) { return true }
+        if isRevenueSegment(lower) { return true }
+        if matchSubCategory(in: lower) != nil { return true }
+        if matchExpenseCategory(in: lower) != nil { return true }
+        return lower.split(whereSeparator: { $0.isWhitespace }).count >= 4
     }
 
     private static func requiresExpenseCadencePrompt(
@@ -2062,6 +2118,7 @@ struct AssistantChatView: View {
 
     @State private var pendingContext: AIFollowUpContext = .none
     @State private var pendingTransactionCache: [PendingEntry] = []
+    @State private var pendingTimeoutTask: Task<Void, Never>?
     @State private var offTopicTurnCount: Int = 0
     @State private var panelMode: VaultPanelMode = .assistant
     @State private var isEvaluatingBiometrics: Bool = false
@@ -2375,7 +2432,12 @@ struct AssistantChatView: View {
                 .clipShape(shape)
 
         case .assistantStandard:
-            shape.fill(.ultraThinMaterial)
+            shape
+                .fill(Color.white.opacity(0.08))
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                }
+                .clipShape(shape)
 
         case .incomeConfirmation:
             shape
@@ -2586,6 +2648,13 @@ struct AssistantChatView: View {
     }
 
     private func evaluateInputMessageContext(_ text: String) {
+        if pendingContext != .none || !pendingTransactionCache.isEmpty {
+            if AssistantNLPEngine.isFreshTransactionInterruption(text) {
+                appendAssistantMessage(String(localized: "assistant.entry_interrupted"), tone: .warning)
+                clearPendingTransactionState()
+            }
+        }
+
         let batchResult: AssistantBatchResult
 
         if !pendingTransactionCache.isEmpty {
@@ -2598,6 +2667,7 @@ struct AssistantChatView: View {
             batchResult = resolution.result
             pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
             applyBatchResult(batchResult, fromPendingCacheResolution: true)
+            syncPendingTimeoutSchedule()
             return
         }
 
@@ -2624,6 +2694,45 @@ struct AssistantChatView: View {
 
         pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
         applyBatchResult(batchResult)
+        syncPendingTimeoutSchedule()
+    }
+
+    private func clearPendingTransactionState() {
+        pendingContext = .none
+        pendingTransactionCache = []
+        cancelPendingTimeout()
+    }
+
+    private func syncPendingTimeoutSchedule() {
+        if pendingContext != .none || !pendingTransactionCache.isEmpty {
+            schedulePendingTimeout()
+        } else {
+            cancelPendingTimeout()
+        }
+    }
+
+    private func schedulePendingTimeout() {
+        pendingTimeoutTask?.cancel()
+        pendingTimeoutTask = Task {
+            try? await Task.sleep(nanoseconds: 180_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                expirePendingTransaction()
+            }
+        }
+    }
+
+    private func cancelPendingTimeout() {
+        pendingTimeoutTask?.cancel()
+        pendingTimeoutTask = nil
+    }
+
+    private func expirePendingTransaction() {
+        guard pendingContext != .none || !pendingTransactionCache.isEmpty else { return }
+        pendingContext = .none
+        pendingTransactionCache = []
+        cancelPendingTimeout()
+        appendAssistantMessage(String(localized: "assistant.entry_expired"), tone: .warning)
     }
 
     private func applyBatchResult(_ result: AssistantBatchResult, fromPendingCacheResolution: Bool = false) {
@@ -2662,7 +2771,7 @@ struct AssistantChatView: View {
         }
 
         if let question = result.followUpQuestion {
-            appendAssistantMessage(question, tone: .warning)
+            appendAssistantMessage(question, tone: .assistantStandard)
         }
 
         if !result.warnings.isEmpty, pendingTransactionCache.isEmpty {
@@ -2687,6 +2796,8 @@ struct AssistantChatView: View {
                 tone: .warning
             )
         }
+
+        syncPendingTimeoutSchedule()
     }
 
     private func appendPendingBatchWarningCard() {

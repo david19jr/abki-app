@@ -854,6 +854,75 @@
         }
       }
     },
+    "assistant.cadence_follow_up" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is the recurrence cadence for this transaction?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cuál es la cadencia de recurrencia de esta transacción?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qual é a cadência de recorrência desta transação?"
+          }
+        }
+      }
+    },
+    "assistant.entry_expired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Entry Expired: Your pending transaction was cancelled due to a lack of response details. Please re-record to log it."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Entrada expirada: Tu transacción pendiente se canceló por falta de detalles. Vuelve a registrarla para guardarla."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Entrada expirada: Sua transação pendente foi cancelada por falta de detalhes. Grave novamente para registrá-la."
+          }
+        }
+      }
+    },
+    "assistant.entry_interrupted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Pending Entry Cancelled: A new transaction was detected, so your previous pending entry was cleared."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Entrada pendiente cancelada: Se detectó una nueva transacción y se descartó la entrada anterior."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "⚠️ Entrada pendente cancelada: Uma nova transação foi detectada e a entrada anterior foi descartada."
+          }
+        }
+      }
+    },
     "assistant.income_cadence" : {
       "extractionState" : "manual",
       "localizations" : {
