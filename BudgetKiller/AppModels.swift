@@ -363,6 +363,9 @@ final class UserProfileSettings {
     @Relationship(deleteRule: .cascade, inverse: \ExpenseStream.ownerProfile)
     var expenseStreams: [ExpenseStream] = []
 
+    @Relationship(deleteRule: .cascade, inverse: \AIVaultRecord.ownerProfile)
+    var vaultRecords: [AIVaultRecord] = []
+
     init(
         id: String = UUID().uuidString,
         userName: String = "Local User",
@@ -442,6 +445,13 @@ final class UserProfileSettings {
         stream.ownerProfile = self
         if !expenseStreams.contains(where: { $0.id == stream.id }) {
             expenseStreams.append(stream)
+        }
+    }
+
+    func attachVaultRecord(_ record: AIVaultRecord) {
+        record.ownerProfile = self
+        if !vaultRecords.contains(where: { $0.id == record.id }) {
+            vaultRecords.append(record)
         }
     }
 

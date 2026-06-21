@@ -17,7 +17,8 @@ private enum AppModelSchema {
     static let schema = Schema([
         RevenueStream.self,
         ExpenseStream.self,
-        UserProfileSettings.self
+        UserProfileSettings.self,
+        AIVaultRecord.self
     ])
 
     static let previewStoreName = PreviewStoreConfiguration.defaultName

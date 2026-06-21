@@ -145,6 +145,62 @@ final class ExpenseStream {
     }
 }
 
+// MARK: - AI Vault Historical Audit Record
+
+enum AIVaultRecordAction: String, Codable {
+    case insert = "insert"
+    case update = "update"
+}
+
+@Model
+final class AIVaultRecord {
+    @Attribute(.unique) var id: String = UUID().uuidString
+    var actionKind: String = AIVaultRecordAction.insert.rawValue
+    var itemName: String = ""
+    var categoryName: String = ""
+    var isIncome: Bool = false
+    var amount: Double = 0.0
+    var previousAmount: Double = 0.0
+    var summaryLine: String = ""
+    var aiSourcePhrase: String = ""
+    var linkedStreamID: String = ""
+    var recordedAt: Date = Date()
+
+    var ownerProfile: UserProfileSettings?
+
+    init(
+        id: String = UUID().uuidString,
+        actionKind: AIVaultRecordAction,
+        itemName: String,
+        categoryName: String,
+        isIncome: Bool,
+        amount: Double,
+        previousAmount: Double = 0,
+        summaryLine: String,
+        aiSourcePhrase: String,
+        linkedStreamID: String,
+        recordedAt: Date = Date(),
+        ownerProfile: UserProfileSettings? = nil
+    ) {
+        self.id = id
+        self.actionKind = actionKind.rawValue
+        self.itemName = itemName
+        self.categoryName = categoryName
+        self.isIncome = isIncome
+        self.amount = amount
+        self.previousAmount = previousAmount
+        self.summaryLine = summaryLine
+        self.aiSourcePhrase = aiSourcePhrase
+        self.linkedStreamID = linkedStreamID
+        self.recordedAt = recordedAt
+        self.ownerProfile = ownerProfile
+    }
+
+    var resolvedAction: AIVaultRecordAction {
+        AIVaultRecordAction(rawValue: actionKind) ?? .insert
+    }
+}
+
 // MARK: - Structural Timeline Matching Engine Helpers
 struct FinancialTimelineHelper {
     /// Validates if a financial stream has at least one calendar hit in the selected month.

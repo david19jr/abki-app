@@ -64,6 +64,24 @@ struct ChatMessage: Identifiable {
     }
 }
 
+// MARK: - Search-and-Mutate Modification State
+
+struct PendingModificationRecord: Equatable {
+    let streamID: String
+    let isExpense: Bool
+    let itemName: String
+    let oldAmount: Double
+    let originPhrase: String
+}
+
+struct ModificationProposal: Equatable {
+    let streamID: String
+    let isExpense: Bool
+    let itemName: String
+    let oldAmount: Double
+    let newAmount: Double
+}
+
 // MARK: - Pending Conversation Memory State
 
 enum AIFollowUpContext: Equatable {
@@ -159,12 +177,20 @@ private enum VaultPanelMode: String, CaseIterable, Identifiable {
 }
 
 private struct VaultLedgerEntry: Identifiable {
+    enum EntryKind {
+        case insert
+        case update
+    }
+
     let id: String
+    let kind: EntryKind
     let amount: Double
+    let previousAmount: Double?
     let isIncome: Bool
     let categoryName: String
     let timestamp: Date
     let sourcePhrase: String
+    let summaryLine: String?
 }
 
 // MARK: - NLP Engine
@@ -216,6 +242,7 @@ private struct AssistantBatchResult {
     var statusReports: [String] = []
     var pendingSecureQuery: SecureQueryRoute?
     var offTopicKind: AssistantOffTopicKind = .none
+    var modificationProposal: ModificationProposal?
 }
 
 private enum AssistantOffTopicKind {
@@ -709,11 +736,246 @@ private struct AssistantNLPEngine {
         return segments
     }
 
+    // MARK: - Search-and-Mutate
+
+    private static let modificationVerbMarkers = [
+        "went up to", "went down to", "increased to", "decreased to",
+        "changed to", "update to", "set to", "update", "change",
+    ]
+
+    private struct LedgerStreamMatch {
+        let streamID: String
+        let isExpense: Bool
+        let itemName: String
+        let currentAmount: Double
+        let matchScore: Int
+    }
+
+    static func isModificationConfirmation(_ text: String) -> Bool {
+        let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let tokens = ["yes", "confirm", "confirmed", "go ahead", "do it", "yup", "yeah", "sure", "ok", "okay"]
+        return tokens.contains { token in
+            lower == token || lower.hasPrefix("\(token) ") || lower.hasSuffix(" \(token)")
+        }
+    }
+
+    static func isModificationRejection(_ text: String) -> Bool {
+        let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let tokens = ["no", "cancel", "cancelled", "nope", "stop", "don't", "do not"]
+        return tokens.contains { token in
+            lower == token || lower.hasPrefix("\(token) ") || lower.hasSuffix(" \(token)")
+                || lower.contains("don't") || lower.contains("do not")
+        }
+    }
+
+    static func modificationProposalMessage(
+        itemName: String,
+        oldAmount: Double,
+        newAmount: Double,
+        currencySymbol: String
+    ) -> String {
+        String(
+            format: String(localized: "assistant.modification_proposal"),
+            itemName,
+            currencySymbol,
+            formatNumber(oldAmount),
+            formatNumber(newAmount)
+        )
+    }
+
+    static func modificationSuccessMessage(
+        itemName: String,
+        oldAmount: Double,
+        newAmount: Double,
+        currencySymbol: String
+    ) -> String {
+        String(
+            format: String(localized: "assistant.modification_success"),
+            itemName,
+            currencySymbol,
+            formatNumber(oldAmount),
+            formatNumber(newAmount)
+        )
+    }
+
+    static func modificationRejectionMessage(
+        itemName: String,
+        oldAmount: Double,
+        currencySymbol: String
+    ) -> String {
+        String(
+            format: String(localized: "assistant.modification_rejected"),
+            itemName,
+            currencySymbol,
+            formatNumber(oldAmount)
+        )
+    }
+
+    private static func isModificationIntent(_ lower: String) -> Bool {
+        modificationVerbMarkers.contains { lower.contains($0) }
+    }
+
+    private static func extractModificationTargetAmount(from lower: String) -> Double? {
+        let prioritizedMarkers = [
+            " went up to ", " went down to ", " increased to ", " decreased to ",
+            " changed to ", " update to ", " set to ", " to ",
+        ]
+        for marker in prioritizedMarkers {
+            guard let range = lower.range(of: marker) else { continue }
+            let tail = String(lower[range.upperBound...])
+            if let amount = extractAmount(from: tail) {
+                return amount
+            }
+        }
+        return extractAmount(from: lower)
+    }
+
+    private static func isStreamActiveInMonth(
+        startDate: Date,
+        endDate: Date?,
+        cadence: CashCadence,
+        frequency: RecurrenceFrequency,
+        targetMonth: Date
+    ) -> Bool {
+        FinancialTimelineHelper.occurrencesInMonth(
+            startDate: startDate,
+            endDate: endDate,
+            cadence: cadence,
+            frequency: frequency,
+            targetMonth: targetMonth
+        ) > 0
+    }
+
+    private static func searchableExpenseLabels(for expense: ExpenseStream) -> [(String, Int)] {
+        var labels: [(String, Int)] = []
+        let subcategory = ExpenseSubCategory.resolve(stored: expense.subCategory, in: expense.mainCategory)
+        labels.append((subcategory.localizedTitle.lowercased(), 12))
+        labels.append((subcategory.rawValue.lowercased(), 10))
+        labels.append((expense.mainCategory.localizedTitle.lowercased(), 6))
+
+        if let aliases = subCategoryAliases[subcategory] {
+            for alias in aliases {
+                labels.append((alias.lowercased(), 11))
+            }
+        }
+
+        let phrase = expense.aiSourcePhrase.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !phrase.isEmpty {
+            labels.append((phrase, 13))
+        }
+
+        return labels
+    }
+
+    private static func searchableRevenueLabels(for revenue: RevenueStream) -> [(String, Int)] {
+        var labels: [(String, Int)] = []
+        let name = revenue.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !name.isEmpty {
+            labels.append((name, 14))
+        }
+
+        labels.append((revenue.sourceType.localizedTitle.lowercased(), 11))
+        labels.append((revenue.sourceType.rawValue.lowercased(), 9))
+
+        if let aliases = revenueSourceAliases[revenue.sourceType] {
+            for alias in aliases {
+                labels.append((alias.lowercased(), 10))
+            }
+        }
+
+        let phrase = revenue.aiSourcePhrase.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !phrase.isEmpty {
+            labels.append((phrase, 13))
+        }
+
+        return labels
+    }
+
+    private static func detectModificationProposal(
+        text: String,
+        lower: String,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
+        selectedMonth: Date
+    ) -> ModificationProposal? {
+        guard isModificationIntent(lower),
+              let newAmount = extractModificationTargetAmount(from: lower)
+        else {
+            return nil
+        }
+
+        var candidates: [LedgerStreamMatch] = []
+
+        for expense in expenseStreams {
+            guard isStreamActiveInMonth(
+                startDate: expense.startDate,
+                endDate: expense.endDate,
+                cadence: expense.cadence,
+                frequency: expense.frequency,
+                targetMonth: selectedMonth
+            ) else { continue }
+
+            for (label, score) in searchableExpenseLabels(for: expense) where lower.contains(label) {
+                let subcategory = ExpenseSubCategory.resolve(stored: expense.subCategory, in: expense.mainCategory)
+                candidates.append(
+                    LedgerStreamMatch(
+                        streamID: expense.id,
+                        isExpense: true,
+                        itemName: subcategory.localizedTitle,
+                        currentAmount: expense.amount,
+                        matchScore: score + label.count
+                    )
+                )
+            }
+        }
+
+        for revenue in revenueStreams {
+            guard isStreamActiveInMonth(
+                startDate: revenue.startDate,
+                endDate: revenue.endDate,
+                cadence: revenue.cadence,
+                frequency: revenue.frequency,
+                targetMonth: selectedMonth
+            ) else { continue }
+
+            for (label, score) in searchableRevenueLabels(for: revenue) where lower.contains(label) {
+                let displayName = revenue.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? revenue.sourceType.localizedTitle
+                    : revenue.name
+                candidates.append(
+                    LedgerStreamMatch(
+                        streamID: revenue.id,
+                        isExpense: false,
+                        itemName: displayName,
+                        currentAmount: revenue.grossAmount,
+                        matchScore: score + label.count
+                    )
+                )
+            }
+        }
+
+        guard let best = candidates.max(by: { $0.matchScore < $1.matchScore }) else {
+            return nil
+        }
+
+        let tied = candidates.filter { $0.matchScore == best.matchScore }
+        guard tied.count == 1 else { return nil }
+
+        return ModificationProposal(
+            streamID: best.streamID,
+            isExpense: best.isExpense,
+            itemName: best.itemName,
+            oldAmount: best.currentAmount,
+            newAmount: newAmount
+        )
+    }
+
     static func parseUserMessage(
         _ text: String,
         currencySymbol: String,
         offTopicTurnCount: Int,
         expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
         userSettings: UserProfileSettings,
         selectedMonth: Date
     ) -> AssistantBatchResult {
@@ -738,6 +1000,23 @@ private struct AssistantNLPEngine {
             return result
 
         case .logger:
+            if let proposal = detectModificationProposal(
+                text: clean,
+                lower: lower,
+                expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams,
+                selectedMonth: selectedMonth
+            ) {
+                var result = AssistantBatchResult()
+                result.modificationProposal = proposal
+                result.followUpQuestion = modificationProposalMessage(
+                    itemName: proposal.itemName,
+                    oldAmount: proposal.oldAmount,
+                    newAmount: proposal.newAmount,
+                    currencySymbol: currencySymbol
+                )
+                return result
+            }
             break
 
         case .offTopic:
@@ -2116,6 +2395,7 @@ struct AssistantChatView: View {
 
     @Query private var expenseStreams: [ExpenseStream]
     @Query private var revenueStreams: [RevenueStream]
+    @Query private var vaultRecords: [AIVaultRecord]
 
     @State private var chatHistory: [ChatMessage] = []
     @State private var inputMessage: String = ""
@@ -2130,6 +2410,9 @@ struct AssistantChatView: View {
     @State private var pendingTransactionCache: [PendingEntry] = []
     @State private var pendingOriginPhrase: String?
     @State private var pendingTimeoutTask: Task<Void, Never>?
+    @State private var pendingModificationRecord: PendingModificationRecord?
+    @State private var targetNewAmount: Double = 0
+    @State private var pendingModificationOriginPhrase: String = ""
     @State private var offTopicTurnCount: Int = 0
     @State private var panelMode: VaultPanelMode = .assistant
     @State private var isEvaluatingBiometrics: Bool = false
@@ -2249,16 +2532,36 @@ struct AssistantChatView: View {
 
     private var vaultLedgerEntries: [VaultLedgerEntry] {
         var entries: [VaultLedgerEntry] = []
+        let profileID = userSettings.id
+
+        for record in vaultRecords where record.ownerProfile?.id == profileID || record.ownerProfile == nil {
+            entries.append(
+                VaultLedgerEntry(
+                    id: record.id,
+                    kind: record.resolvedAction == .update ? .update : .insert,
+                    amount: record.amount,
+                    previousAmount: record.previousAmount > 0 ? record.previousAmount : nil,
+                    isIncome: record.isIncome,
+                    categoryName: record.categoryName,
+                    timestamp: record.recordedAt,
+                    sourcePhrase: record.aiSourcePhrase,
+                    summaryLine: record.summaryLine.isEmpty ? nil : record.summaryLine
+                )
+            )
+        }
 
         for stream in expenseStreams where stream.isAIGenerated {
             entries.append(
                 VaultLedgerEntry(
-                    id: stream.id,
+                    id: "expense-\(stream.id)",
+                    kind: .insert,
                     amount: stream.amount,
+                    previousAmount: nil,
                     isIncome: false,
                     categoryName: stream.mainCategory.localizedTitle,
                     timestamp: stream.startDate,
-                    sourcePhrase: stream.aiSourcePhrase
+                    sourcePhrase: stream.aiSourcePhrase,
+                    summaryLine: nil
                 )
             )
         }
@@ -2266,12 +2569,15 @@ struct AssistantChatView: View {
         for stream in revenueStreams where stream.isAIGenerated {
             entries.append(
                 VaultLedgerEntry(
-                    id: stream.id,
+                    id: "revenue-\(stream.id)",
+                    kind: .insert,
                     amount: stream.grossAmount,
+                    previousAmount: nil,
                     isIncome: true,
                     categoryName: stream.sourceType.localizedTitle,
                     timestamp: stream.startDate,
-                    sourcePhrase: stream.aiSourcePhrase
+                    sourcePhrase: stream.aiSourcePhrase,
+                    summaryLine: nil
                 )
             )
         }
@@ -2583,16 +2889,25 @@ struct AssistantChatView: View {
     private func vaultRecordCard(_ entry: VaultLedgerEntry) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(formattedVaultAmount(entry))
-                    .font(.headline)
-                    .fontWeight(.bold)
-                    .foregroundColor(entry.isIncome ? .green : Self.vaultCoral)
+                vaultRecordStatusCapsule(for: entry)
 
                 Spacer()
 
                 Text(Self.vaultDateFormatter.string(from: entry.timestamp))
                     .font(.caption2)
                     .foregroundColor(.secondary)
+            }
+
+            if entry.kind == .update, let summaryLine = entry.summaryLine {
+                Text(summaryLine)
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .foregroundColor(.primary)
+            } else {
+                Text(formattedVaultAmount(entry))
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .foregroundColor(entry.isIncome ? .green : Self.vaultCoral)
             }
 
             Text(entry.categoryName)
@@ -2614,6 +2929,31 @@ struct AssistantChatView: View {
         }
         .padding(14)
         .liquidGlassCard()
+    }
+
+    @ViewBuilder
+    private func vaultRecordStatusCapsule(for entry: VaultLedgerEntry) -> some View {
+        switch entry.kind {
+        case .update:
+            Text("🔄 UPDATE")
+                .font(.caption2)
+                .fontWeight(.bold)
+                .foregroundColor(.blue)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.blue.opacity(0.15))
+                .clipShape(Capsule())
+
+        case .insert:
+            Text(entry.isIncome ? "↑ INCOME" : "↓ EXPENSE")
+                .font(.caption2)
+                .fontWeight(.bold)
+                .foregroundColor(entry.isIncome ? .green : Self.vaultCoral)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background((entry.isIncome ? Color.green : Self.vaultCoral).opacity(0.15))
+                .clipShape(Capsule())
+        }
     }
 
     private func formattedVaultAmount(_ entry: VaultLedgerEntry) -> String {
@@ -2702,6 +3042,17 @@ struct AssistantChatView: View {
     }
 
     private func evaluateInputMessageContext(_ text: String) {
+        if pendingModificationRecord != nil {
+            if AssistantNLPEngine.isModificationConfirmation(text) {
+                applyPendingModification()
+                return
+            }
+            if AssistantNLPEngine.isModificationRejection(text) {
+                rejectPendingModification()
+                return
+            }
+        }
+
         if pendingContext != .none || !pendingTransactionCache.isEmpty {
             if AssistantNLPEngine.isFreshTransactionInterruption(text) {
                 appendPendingCancellationCard(quotedPhrase: resolvedPendingOriginPhrase())
@@ -2739,6 +3090,7 @@ struct AssistantChatView: View {
                 currencySymbol: userSettings.selectedCurrencySymbol,
                 offTopicTurnCount: offTopicTurnCount,
                 expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams,
                 userSettings: userSettings,
                 selectedMonth: selectedMonthDate
             )
@@ -2749,6 +3101,9 @@ struct AssistantChatView: View {
         }
 
         pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
+        if batchResult.modificationProposal != nil {
+            pendingModificationOriginPhrase = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         notePendingOrigin(from: text, batchResult: batchResult)
         applyBatchResult(batchResult)
         refreshPendingOriginPhraseIfIdle()
@@ -2878,6 +3233,18 @@ struct AssistantChatView: View {
             appendAssistantMessage(question, tone: .assistantStandard)
         }
 
+        if let proposal = result.modificationProposal {
+            pendingModificationRecord = PendingModificationRecord(
+                streamID: proposal.streamID,
+                isExpense: proposal.isExpense,
+                itemName: proposal.itemName,
+                oldAmount: proposal.oldAmount,
+                originPhrase: pendingModificationOriginPhrase
+            )
+            targetNewAmount = proposal.newAmount
+            clearPendingTransactionState()
+        }
+
         if !result.warnings.isEmpty, pendingTransactionCache.isEmpty {
             let warningBody = result.warnings.joined(separator: "\n")
             appendAssistantMessage("Pending entries:\n\(warningBody)", isWarning: true)
@@ -2989,6 +3356,89 @@ struct AssistantChatView: View {
                 quotedReply: trimmedQuote.flatMap { $0.isEmpty ? nil : $0 }
             )
         )
+    }
+
+    private func clearModificationState() {
+        pendingModificationRecord = nil
+        targetNewAmount = 0
+        pendingModificationOriginPhrase = ""
+    }
+
+    private func formatVaultAuditAmount(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f", value)
+            : String(format: "%.2f", value)
+    }
+
+    private func applyPendingModification() {
+        guard let pending = pendingModificationRecord else { return }
+
+        let symbol = userSettings.selectedCurrencySymbol
+        let oldAmount = pending.oldAmount
+        let newAmount = targetNewAmount
+        let categoryName: String
+
+        if pending.isExpense {
+            guard let stream = expenseStreams.first(where: { $0.id == pending.streamID }) else {
+                appendAssistantMessage(String(localized: "assistant.modification_missing"), tone: .warning)
+                clearModificationState()
+                return
+            }
+            categoryName = stream.mainCategory.localizedTitle
+            stream.amount = newAmount
+        } else {
+            guard let stream = revenueStreams.first(where: { $0.id == pending.streamID }) else {
+                appendAssistantMessage(String(localized: "assistant.modification_missing"), tone: .warning)
+                clearModificationState()
+                return
+            }
+            categoryName = stream.sourceType.localizedTitle
+            stream.grossAmount = newAmount
+        }
+
+        let summaryLine = "\(pending.itemName): \(symbol)\(formatVaultAuditAmount(oldAmount)) ➔ \(symbol)\(formatVaultAuditAmount(newAmount))"
+        let auditRecord = AIVaultRecord(
+            actionKind: .update,
+            itemName: pending.itemName,
+            categoryName: categoryName,
+            isIncome: !pending.isExpense,
+            amount: newAmount,
+            previousAmount: oldAmount,
+            summaryLine: summaryLine,
+            aiSourcePhrase: pending.originPhrase,
+            linkedStreamID: pending.streamID,
+            recordedAt: Date(),
+            ownerProfile: userSettings
+        )
+        userSettings.attachVaultRecord(auditRecord)
+        modelContext.insert(auditRecord)
+
+        try? modelContext.save()
+        HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
+
+        let successText = AssistantNLPEngine.modificationSuccessMessage(
+            itemName: pending.itemName,
+            oldAmount: oldAmount,
+            newAmount: newAmount,
+            currencySymbol: symbol
+        )
+        appendAssistantMessage(
+            successText,
+            tone: pending.isExpense ? .expenseConfirmation : .incomeConfirmation
+        )
+        clearModificationState()
+    }
+
+    private func rejectPendingModification() {
+        guard let pending = pendingModificationRecord else { return }
+
+        let rejectionText = AssistantNLPEngine.modificationRejectionMessage(
+            itemName: pending.itemName,
+            oldAmount: pending.oldAmount,
+            currencySymbol: userSettings.selectedCurrencySymbol
+        )
+        appendAssistantMessage(rejectionText, tone: .assistantStandard)
+        clearModificationState()
     }
 
     // MARK: - SwiftData Commits
