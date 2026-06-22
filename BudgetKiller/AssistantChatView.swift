@@ -51,11 +51,15 @@ struct ChatMessage: Identifiable {
         }
         if text.contains("🔒")
             || text.localizedCaseInsensitiveContains("access denied")
-            || text.hasPrefix("Pending entries:")
         {
             return .warning
         }
         return .assistantStandard
+    }
+
+    static func isConversationExpirationMessage(_ text: String) -> Bool {
+        text == String(localized: "assistant.entry_expired")
+            || text == String(localized: "assistant.entry_interrupted")
     }
 
     static func toneForConfirmation(_ text: String) -> ChatBubbleTone {
@@ -1640,14 +1644,24 @@ private struct AssistantNLPEngine {
                 }
 
             case .unrecognized:
+                let segmentAmount = extractAmount(from: segment.lowercased())
                 result.pendingEntries.append(
                     PendingEntry(
                         sourcePhrase: segment,
                         labelHint: "entry",
+                        amount: segmentAmount,
                         missingKind: .unrecognized
                     )
                 )
-                result.warnings.append("\(entryLabel) — could not identify a budget entry.")
+                if segments.count == 1, let segmentAmount {
+                    result.followUpQuestion = categoryClarificationMessage(
+                        amount: segmentAmount,
+                        description: segment,
+                        currencySymbol: currencySymbol
+                    )
+                } else {
+                    result.warnings.append("\(entryLabel) — could not identify a budget entry.")
+                }
             }
         }
 
@@ -2296,6 +2310,16 @@ private struct AssistantNLPEngine {
     private static func cadenceFollowUpQuestion(for label: String) -> String {
         _ = label
         return String(localized: "assistant.cadence_follow_up")
+    }
+
+    static func categoryClarificationMessage(
+        amount: Double,
+        description: String,
+        currencySymbol: String
+    ) -> String {
+        let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayDescription = trimmedDescription.isEmpty ? "this entry" : trimmedDescription
+        return "I've noted your \(currencySymbol)\(formatNumber(amount)) entry! 📝 I couldn't quite identify the specific budget category for '\(displayDescription)'—could you please tell me which expense type or subcategory you'd like to log this under?"
     }
 
     static func isFreshTransactionInterruption(_ text: String) -> Bool {
@@ -3989,10 +4013,10 @@ struct AssistantChatView: View {
             clearPendingTransactionState()
         }
 
-        if !result.warnings.isEmpty, pendingTransactionCache.isEmpty {
+        if !result.warnings.isEmpty, pendingTransactionCache.isEmpty, result.followUpQuestion == nil {
             let warningBody = result.warnings.joined(separator: "\n")
-            appendAssistantMessage("Pending entries:\n\(warningBody)", isWarning: true)
-        } else if !pendingTransactionCache.isEmpty {
+            appendAssistantMessage("Pending entries:\n\(warningBody)", tone: .assistantStandard)
+        } else if !pendingTransactionCache.isEmpty, result.followUpQuestion == nil {
             appendPendingBatchWarningCard()
         }
 
@@ -4008,7 +4032,7 @@ struct AssistantChatView: View {
            !fromPendingCacheResolution {
             appendAssistantMessage(
                 "Please include an amount and category to log an entry, or ask to break down streams, check runway health, or review a category budget status.",
-                tone: .warning
+                tone: .assistantStandard
             )
         }
 
@@ -4019,7 +4043,7 @@ struct AssistantChatView: View {
         let warningBody = pendingTransactionCache
             .map(\.warningLine)
             .joined(separator: "\n")
-        appendAssistantMessage("Still pending:\n\(warningBody)", tone: .warning)
+        appendAssistantMessage("Still pending:\n\(warningBody)", tone: .assistantStandard)
     }
 
     private func authenticateAndDeliverSecureQuery(_ route: SecureQueryRoute) {
@@ -4087,7 +4111,15 @@ struct AssistantChatView: View {
     }
 
     private func appendAssistantMessage(_ text: String, tone: ChatBubbleTone? = nil, isWarning: Bool = false) {
-        chatHistory.append(ChatMessage(isUser: false, text: text, tone: tone, isWarning: isWarning))
+        let resolvedTone: ChatBubbleTone
+        if let tone {
+            resolvedTone = tone
+        } else if isWarning || ChatMessage.isConversationExpirationMessage(text) {
+            resolvedTone = .warning
+        } else {
+            resolvedTone = .assistantStandard
+        }
+        chatHistory.append(ChatMessage(isUser: false, text: text, tone: resolvedTone))
     }
 
     private func appendPendingCancellationCard(quotedPhrase: String?) {
