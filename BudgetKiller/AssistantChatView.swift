@@ -68,7 +68,13 @@ struct ChatMessage: Identifiable {
 
 // MARK: - Search-and-Mutate Modification State
 
+enum ModificationProposalKind: Equatable {
+    case inPlaceUpdate
+    case historicalProjection(projectedStartDate: Date, targetMonthLabel: String)
+}
+
 struct PendingModificationRecord: Equatable {
+    let kind: ModificationProposalKind
     let streamID: String
     let isExpense: Bool
     let itemName: String
@@ -77,6 +83,7 @@ struct PendingModificationRecord: Equatable {
 }
 
 struct ModificationProposal: Equatable {
+    let kind: ModificationProposalKind
     let streamID: String
     let isExpense: Bool
     let itemName: String
@@ -794,6 +801,25 @@ private struct AssistantNLPEngine {
         return "\(base) (scoped to \(targetMonthLabel))"
     }
 
+    static func historicalProjectionProposalMessage(
+        itemName: String,
+        oldAmount: Double,
+        newAmount: Double,
+        currencySymbol: String,
+        targetMonthLabel: String
+    ) -> String {
+        "I found your active \(itemName) baseline set to \(currencySymbol)\(formatNumber(oldAmount)) in your history. Would you like me to project this update to \(currencySymbol)\(formatNumber(newAmount)) starting in \(targetMonthLabel)?"
+    }
+
+    static func historicalProjectionSuccessMessage(
+        itemName: String,
+        newAmount: Double,
+        currencySymbol: String,
+        targetMonthLabel: String
+    ) -> String {
+        "🔮 Future Projection Logged: Projected your recurring \(itemName) entry to \(currencySymbol)\(formatNumber(newAmount)) starting in \(targetMonthLabel)! All upcoming runway metrics adjusted."
+    }
+
     static func modificationSuccessMessage(
         itemName: String,
         oldAmount: Double,
@@ -903,6 +929,12 @@ private struct AssistantNLPEngine {
         return labels
     }
 
+    private struct RankedLedgerStreamMatch {
+        let match: LedgerStreamMatch
+        let startDate: Date
+    }
+
+    /// Tier 1 — scan strictly within the targeted future month for an anchored match.
     private static func detectModificationProposal(
         text: String,
         lower: String,
@@ -988,10 +1020,90 @@ private struct AssistantNLPEngine {
         guard tied.count == 1 else { return nil }
 
         return ModificationProposal(
+            kind: .inPlaceUpdate,
             streamID: best.streamID,
             isExpense: best.isExpense,
             itemName: best.itemName,
             oldAmount: best.currentAmount,
+            newAmount: newAmount
+        )
+    }
+
+    /// Tier 2 — look back across the full ledger for the most recent recurring parent baseline.
+    private static func detectHistoricalProjectionProposal(
+        text: String,
+        lower: String,
+        lockedTimeline: TimelineProjection,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
+        newAmount: Double
+    ) -> ModificationProposal? {
+        guard isModificationIntent(lower) else { return nil }
+
+        let scopedMonthStart = monthStart(for: lockedTimeline.startDate)
+        var candidates: [RankedLedgerStreamMatch] = []
+
+        for expense in expenseStreams {
+            guard expense.cadence == .recurring else { continue }
+            guard monthStart(for: expense.startDate) != scopedMonthStart else { continue }
+
+            for (label, score) in searchableExpenseLabels(for: expense) where lower.contains(label) {
+                let subcategory = ExpenseSubCategory.resolve(stored: expense.subCategory, in: expense.mainCategory)
+                candidates.append(
+                    RankedLedgerStreamMatch(
+                        match: LedgerStreamMatch(
+                            streamID: expense.id,
+                            isExpense: true,
+                            itemName: subcategory.localizedTitle,
+                            currentAmount: expense.amount,
+                            matchScore: score + label.count
+                        ),
+                        startDate: expense.startDate
+                    )
+                )
+            }
+        }
+
+        for revenue in revenueStreams {
+            guard revenue.cadence == .recurring else { continue }
+            guard monthStart(for: revenue.startDate) != scopedMonthStart else { continue }
+
+            for (label, score) in searchableRevenueLabels(for: revenue) where lower.contains(label) {
+                let displayName = revenue.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? revenue.sourceType.localizedTitle
+                    : revenue.name
+                candidates.append(
+                    RankedLedgerStreamMatch(
+                        match: LedgerStreamMatch(
+                            streamID: revenue.id,
+                            isExpense: false,
+                            itemName: displayName,
+                            currentAmount: revenue.grossAmount,
+                            matchScore: score + label.count
+                        ),
+                        startDate: revenue.startDate
+                    )
+                )
+            }
+        }
+
+        guard let topScore = candidates.map(\.match.matchScore).max() else { return nil }
+
+        let topCandidates = candidates.filter { $0.match.matchScore == topScore }
+        guard let winner = topCandidates.max(by: { $0.startDate < $1.startDate }) else { return nil }
+
+        let tiedAtScoreAndDate = topCandidates.filter { $0.startDate == winner.startDate }
+        guard tiedAtScoreAndDate.count == 1 else { return nil }
+
+        return ModificationProposal(
+            kind: .historicalProjection(
+                projectedStartDate: lockedTimeline.startDate,
+                targetMonthLabel: lockedTimeline.monthLabel
+            ),
+            streamID: winner.match.streamID,
+            isExpense: winner.match.isExpense,
+            itemName: winner.match.itemName,
+            oldAmount: winner.match.currentAmount,
             newAmount: newAmount
         )
     }
@@ -1379,6 +1491,31 @@ private struct AssistantNLPEngine {
                 currencySymbol: currencySymbol,
                 targetMonthLabel: lockedTimeline?.monthLabel
             )
+            return result
+        }
+
+        if let lockedTimeline,
+           isModificationIntent(lower),
+           let updateAmount = extractModificationTargetAmount(from: lower),
+           let historicalProposal = detectHistoricalProjectionProposal(
+               text: clean,
+               lower: lower,
+               lockedTimeline: lockedTimeline,
+               expenseStreams: expenseStreams,
+               revenueStreams: revenueStreams,
+               newAmount: updateAmount
+           ) {
+            var result = AssistantBatchResult()
+            result.modificationProposal = historicalProposal
+            if case .historicalProjection(_, let targetMonthLabel) = historicalProposal.kind {
+                result.followUpQuestion = historicalProjectionProposalMessage(
+                    itemName: historicalProposal.itemName,
+                    oldAmount: historicalProposal.oldAmount,
+                    newAmount: historicalProposal.newAmount,
+                    currencySymbol: currencySymbol,
+                    targetMonthLabel: targetMonthLabel
+                )
+            }
             return result
         }
 
@@ -3831,6 +3968,7 @@ struct AssistantChatView: View {
 
         if let proposal = result.modificationProposal {
             pendingModificationRecord = PendingModificationRecord(
+                kind: proposal.kind,
                 streamID: proposal.streamID,
                 isExpense: proposal.isExpense,
                 itemName: proposal.itemName,
@@ -3972,6 +4110,29 @@ struct AssistantChatView: View {
         let symbol = userSettings.selectedCurrencySymbol
         let oldAmount = pending.oldAmount
         let newAmount = targetNewAmount
+
+        switch pending.kind {
+        case .inPlaceUpdate:
+            applyInPlaceModification(pending: pending, oldAmount: oldAmount, newAmount: newAmount, symbol: symbol)
+
+        case .historicalProjection(let projectedStartDate, let targetMonthLabel):
+            applyHistoricalProjectionModification(
+                pending: pending,
+                projectedStartDate: projectedStartDate,
+                targetMonthLabel: targetMonthLabel,
+                oldAmount: oldAmount,
+                newAmount: newAmount,
+                symbol: symbol
+            )
+        }
+    }
+
+    private func applyInPlaceModification(
+        pending: PendingModificationRecord,
+        oldAmount: Double,
+        newAmount: Double,
+        symbol: String
+    ) {
         let categoryName: String
 
         if pending.isExpense {
@@ -4022,6 +4183,72 @@ struct AssistantChatView: View {
             successText,
             tone: pending.isExpense ? .expenseConfirmation : .incomeConfirmation
         )
+        clearModificationState()
+        flushConversationStateAfterSuccessfulSave()
+    }
+
+    private func applyHistoricalProjectionModification(
+        pending: PendingModificationRecord,
+        projectedStartDate: Date,
+        targetMonthLabel: String,
+        oldAmount: Double,
+        newAmount: Double,
+        symbol: String
+    ) {
+        if pending.isExpense {
+            guard let template = expenseStreams.first(where: { $0.id == pending.streamID }) else {
+                appendAssistantMessage(String(localized: "assistant.modification_missing"), tone: .warning)
+                clearModificationState()
+                return
+            }
+
+            let projected = ExpenseStream(
+                mainCategory: template.mainCategory,
+                subCategory: template.subCategory,
+                amount: newAmount,
+                cadence: template.cadence,
+                frequency: template.frequency,
+                startDate: projectedStartDate,
+                endDate: template.endDate,
+                isAIGenerated: true,
+                aiSourcePhrase: pending.originPhrase
+            )
+            userSettings.attachExpenseStream(projected)
+            modelContext.insert(projected)
+        } else {
+            guard let template = revenueStreams.first(where: { $0.id == pending.streamID }) else {
+                appendAssistantMessage(String(localized: "assistant.modification_missing"), tone: .warning)
+                clearModificationState()
+                return
+            }
+
+            let projected = RevenueStream(
+                name: template.name,
+                sourceType: template.sourceType,
+                grossAmount: newAmount,
+                isTaxed: template.isTaxed,
+                taxPercentage: template.taxPercentage,
+                cadence: template.cadence,
+                frequency: template.frequency,
+                startDate: projectedStartDate,
+                endDate: template.endDate,
+                isAIGenerated: true,
+                aiSourcePhrase: pending.originPhrase
+            )
+            userSettings.attachRevenueStream(projected)
+            modelContext.insert(projected)
+        }
+
+        try? modelContext.save()
+        HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
+
+        let successText = AssistantNLPEngine.historicalProjectionSuccessMessage(
+            itemName: pending.itemName,
+            newAmount: newAmount,
+            currencySymbol: symbol,
+            targetMonthLabel: targetMonthLabel
+        )
+        appendAssistantMessage(successText, tone: .futureProjection)
         clearModificationState()
         flushConversationStateAfterSuccessfulSave()
     }
