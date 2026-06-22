@@ -66,8 +66,8 @@ private struct ContentRoot: View {
     @Environment(\.modelContext) private var modelContext
     @Bindable var userSettings: UserProfileSettings
 
-    @Query private var revenueStreams: [RevenueStream]
-    @Query private var expenseStreams: [ExpenseStream]
+    @Query(sort: \RevenueStream.grossAmount, order: .reverse) private var revenueStreams: [RevenueStream]
+    @Query(sort: \ExpenseStream.amount, order: .reverse) private var expenseStreams: [ExpenseStream]
 
     @State private var selectedMode: AppMode = .home
     @State private var activeDisplayAmount: String = "0"
