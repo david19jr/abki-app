@@ -1233,6 +1233,10 @@ private struct AssistantNLPEngine {
     ) -> AssistantBatchResult {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = normalizeSpokenQuery(clean)
+
+        // Order of Operations — Step 1: lock destination month before any category, cadence, or mutate rules.
+        let lockedTimeline = parseTimelineProjection(from: clean)
+
         let intent = classifyIntent(lower)
 
         switch intent {
@@ -1252,26 +1256,15 @@ private struct AssistantNLPEngine {
             return result
 
         case .logger:
-            let messageTimeline = parseTimelineProjection(from: clean)
-            if let proposal = detectModificationProposal(
-                text: clean,
+            return processLoggerMessage(
+                clean: clean,
                 lower: lower,
+                lockedTimeline: lockedTimeline,
+                currencySymbol: currencySymbol,
                 expenseStreams: expenseStreams,
                 revenueStreams: revenueStreams,
-                selectedMonth: selectedMonth,
-                explicitTimeline: messageTimeline
-            ) {
-                var result = AssistantBatchResult()
-                result.modificationProposal = proposal
-                result.followUpQuestion = modificationProposalMessage(
-                    itemName: proposal.itemName,
-                    oldAmount: proposal.oldAmount,
-                    newAmount: proposal.newAmount,
-                    currencySymbol: currencySymbol
-                )
-                return result
-            }
-            break
+                selectedMonth: selectedMonth
+            )
 
         case .offTopic:
             var result = AssistantBatchResult()
@@ -1282,9 +1275,38 @@ private struct AssistantNLPEngine {
             }
             return result
         }
+    }
+
+    /// Step 2+ — run category matching, mutate search, and cadence defaults against the locked timeline.
+    private static func processLoggerMessage(
+        clean: String,
+        lower: String,
+        lockedTimeline: TimelineProjection?,
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
+        selectedMonth: Date
+    ) -> AssistantBatchResult {
+        if let proposal = detectModificationProposal(
+            text: clean,
+            lower: lower,
+            expenseStreams: expenseStreams,
+            revenueStreams: revenueStreams,
+            selectedMonth: selectedMonth,
+            explicitTimeline: lockedTimeline
+        ) {
+            var result = AssistantBatchResult()
+            result.modificationProposal = proposal
+            result.followUpQuestion = modificationProposalMessage(
+                itemName: proposal.itemName,
+                oldAmount: proposal.oldAmount,
+                newAmount: proposal.newAmount,
+                currencySymbol: currencySymbol
+            )
+            return result
+        }
 
         let segments = splitBatchEntries(from: clean)
-        let messageTimeline = parseTimelineProjection(from: clean)
         var result = AssistantBatchResult()
 
         for (index, segment) in segments.enumerated() {
@@ -1292,7 +1314,9 @@ private struct AssistantNLPEngine {
             switch parseTransactionSegment(
                 segment,
                 currencySymbol: currencySymbol,
-                messageTimeline: messageTimeline
+                messageTimeline: lockedTimeline,
+                expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams
             ) {
             case .commit(let action):
                 result.commits.append(action)
@@ -1399,17 +1423,22 @@ private struct AssistantNLPEngine {
 
     static func evaluatePendingEntry(
         _ entry: PendingEntry,
-        currencySymbol: String
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream] = [],
+        revenueStreams: [RevenueStream] = []
     ) -> (commit: AssistantCommitAction?, updated: PendingEntry?) {
         let preparedPhrase = preparedPhrase(for: entry)
         var normalizedEntry = entry
         normalizedEntry.sourcePhrase = preparedPhrase
+        let lockedTimeline = parseTimelineProjection(from: preparedPhrase)
+            ?? parseTimelineProjection(from: entry.originalSourcePhrase)
 
         switch parseTransactionSegment(
             preparedPhrase,
             currencySymbol: currencySymbol,
-            messageTimeline: parseTimelineProjection(from: preparedPhrase)
-                ?? parseTimelineProjection(from: entry.originalSourcePhrase)
+            messageTimeline: lockedTimeline,
+            expenseStreams: expenseStreams,
+            revenueStreams: revenueStreams
         ) {
         case .commit(let action):
             return (action, nil)
@@ -1571,7 +1600,9 @@ private struct AssistantNLPEngine {
     static func resolvePendingTransactionCache(
         _ text: String,
         cache: [PendingEntry],
-        currencySymbol: String
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream] = [],
+        revenueStreams: [RevenueStream] = []
     ) -> (result: AssistantBatchResult, remaining: [PendingEntry]) {
         var result = AssistantBatchResult()
         var workingCache = cache
@@ -1594,7 +1625,12 @@ private struct AssistantNLPEngine {
         var unresolved: [PendingEntry] = []
 
         for entry in workingCache {
-            let evaluation = evaluatePendingEntry(entry, currencySymbol: currencySymbol)
+            let evaluation = evaluatePendingEntry(
+                entry,
+                currencySymbol: currencySymbol,
+                expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams
+            )
             if let action = evaluation.commit {
                 result.commits.append(action)
                 result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol))
@@ -1727,15 +1763,18 @@ private struct AssistantNLPEngine {
     private static func parseTransactionSegment(
         _ segment: String,
         currencySymbol: String,
-        messageTimeline: TimelineProjection? = nil
+        messageTimeline: TimelineProjection? = nil,
+        expenseStreams: [ExpenseStream] = [],
+        revenueStreams: [RevenueStream] = []
     ) -> SegmentParseResult {
         let lower = segment.lowercased()
         guard let amount = extractAmount(from: lower) else {
             return .needsAmount
         }
 
-        let cadenceInfo = parseCadence(from: lower)
+        let parsedCadence = parseCadence(from: lower)
         let isRevenue = isRevenueSegment(lower)
+        let isUpdatePhrase = isModificationIntent(normalizeSpokenQuery(segment))
         let startDate = resolveTransactionStartDate(
             from: segment,
             messageTimeline: messageTimeline
@@ -1743,7 +1782,21 @@ private struct AssistantNLPEngine {
 
         if isRevenue {
             if let source = matchRevenueSource(in: lower) {
-                if requiresRevenueCadencePrompt(source: source, text: lower, cadenceInfo: cadenceInfo) {
+                let effectiveCadence = resolveTimelineAwareCadence(
+                    subcategory: nil,
+                    source: source,
+                    parsed: parsedCadence,
+                    lockedTimeline: messageTimeline,
+                    isUpdatePhrase: isUpdatePhrase,
+                    expenseStreams: expenseStreams,
+                    revenueStreams: revenueStreams
+                )
+                if requiresRevenueCadencePrompt(
+                    source: source,
+                    text: lower,
+                    cadenceInfo: effectiveCadence,
+                    lockedTimeline: messageTimeline
+                ) {
                     return .needsCadence(
                         partial: .revenue(amount: amount, source: source, sourcePhrase: segment),
                         label: source.localizedTitle
@@ -1752,8 +1805,8 @@ private struct AssistantNLPEngine {
                 return .commit(.revenue(
                     amount: amount,
                     source: source,
-                    cadence: cadenceInfo.cadence,
-                    frequency: cadenceInfo.frequency,
+                    cadence: effectiveCadence.cadence,
+                    frequency: effectiveCadence.frequency,
                     startDate: startDate,
                     sourcePhrase: segment
                 ))
@@ -1770,7 +1823,12 @@ private struct AssistantNLPEngine {
                 ))
             }
 
-            if requiresRevenueCadencePrompt(source: nil, text: lower, cadenceInfo: cadenceInfo) {
+            if requiresRevenueCadencePrompt(
+                source: nil,
+                text: lower,
+                cadenceInfo: parsedCadence,
+                lockedTimeline: messageTimeline
+            ) {
                 return .needsCadence(
                     partial: .revenue(amount: amount, source: nil, sourcePhrase: segment),
                     label: "income"
@@ -1779,14 +1837,29 @@ private struct AssistantNLPEngine {
 
             return .needsRevenueSource(
                 amount: amount,
-                cadence: cadenceInfo.cadence,
-                frequency: cadenceInfo.frequency,
+                cadence: parsedCadence.cadence,
+                frequency: parsedCadence.frequency,
                 sourcePhrase: segment
             )
         }
 
         if let subcategory = matchSubCategory(in: lower) {
-            if requiresExpenseCadencePrompt(subcategory: subcategory, text: lower, cadenceInfo: cadenceInfo) {
+            let effectiveCadence = resolveTimelineAwareCadence(
+                subcategory: subcategory,
+                source: nil,
+                parsed: parsedCadence,
+                lockedTimeline: messageTimeline,
+                isUpdatePhrase: isUpdatePhrase,
+                expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams
+            )
+            if requiresExpenseCadencePrompt(
+                subcategory: subcategory,
+                text: lower,
+                cadenceInfo: effectiveCadence,
+                lockedTimeline: messageTimeline,
+                isUpdatePhrase: isUpdatePhrase
+            ) {
                 return .needsCadence(
                     partial: .expense(amount: amount, subcategory: subcategory, sourcePhrase: segment),
                     label: subcategory.localizedTitle
@@ -1795,8 +1868,8 @@ private struct AssistantNLPEngine {
             return .commit(.expense(
                 amount: amount,
                 subcategory: subcategory,
-                cadence: cadenceInfo.cadence,
-                frequency: cadenceInfo.frequency,
+                cadence: effectiveCadence.cadence,
+                frequency: effectiveCadence.frequency,
                 startDate: startDate,
                 sourcePhrase: segment
             ))
@@ -1806,8 +1879,8 @@ private struct AssistantNLPEngine {
             return .needsExpenseSubcategory(
                 category: category,
                 amount: amount,
-                cadence: cadenceInfo.cadence,
-                frequency: cadenceInfo.frequency
+                cadence: parsedCadence.cadence,
+                frequency: parsedCadence.frequency
             )
         }
 
@@ -1860,6 +1933,62 @@ private struct AssistantNLPEngine {
     }
 
     // MARK: - Cadence
+
+    private static func profileCadenceForExpenseSubcategory(
+        _ subcategory: ExpenseSubCategory,
+        in streams: [ExpenseStream]
+    ) -> CadenceInfo {
+        if let profile = streams.first(where: {
+            ExpenseSubCategory.resolve(stored: $0.subCategory, in: $0.mainCategory) == subcategory
+        }) {
+            return CadenceInfo(
+                cadence: profile.cadence,
+                frequency: profile.frequency,
+                isExplicit: true
+            )
+        }
+        return CadenceInfo(cadence: .recurring, frequency: .monthly, isExplicit: true)
+    }
+
+    private static func profileCadenceForRevenueSource(
+        _ source: RevenueSourceType,
+        in streams: [RevenueStream]
+    ) -> CadenceInfo {
+        if let profile = streams.first(where: { $0.sourceType == source }) {
+            return CadenceInfo(
+                cadence: profile.cadence,
+                frequency: profile.frequency,
+                isExplicit: true
+            )
+        }
+        return CadenceInfo(cadence: .recurring, frequency: .monthly, isExplicit: true)
+    }
+
+    private static func resolveTimelineAwareCadence(
+        subcategory: ExpenseSubCategory?,
+        source: RevenueSourceType?,
+        parsed: CadenceInfo,
+        lockedTimeline: TimelineProjection?,
+        isUpdatePhrase: Bool,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream]
+    ) -> CadenceInfo {
+        if parsed.isExplicit { return parsed }
+
+        let timelineLocked = lockedTimeline != nil
+
+        if let subcategory, timelineLocked || isUpdatePhrase {
+            if cadenceRequiredExpenseSubcategories.contains(subcategory) {
+                return profileCadenceForExpenseSubcategory(subcategory, in: expenseStreams)
+            }
+        }
+
+        if let source, timelineLocked || isUpdatePhrase {
+            return profileCadenceForRevenueSource(source, in: revenueStreams)
+        }
+
+        return parsed
+    }
 
     private struct CadenceInfo {
         let cadence: CashCadence
@@ -1965,10 +2094,16 @@ private struct AssistantNLPEngine {
     private static func requiresExpenseCadencePrompt(
         subcategory: ExpenseSubCategory,
         text: String,
-        cadenceInfo: CadenceInfo
+        cadenceInfo: CadenceInfo,
+        lockedTimeline: TimelineProjection? = nil,
+        isUpdatePhrase: Bool = false
     ) -> Bool {
         if cadenceInfo.isExplicit { return false }
         if oneTimeDefaultSubcategories.contains(subcategory) { return false }
+        if lockedTimeline != nil || isUpdatePhrase,
+           cadenceRequiredExpenseSubcategories.contains(subcategory) {
+            return false
+        }
         if cadenceRequiredExpenseSubcategories.contains(subcategory) { return true }
         return false
     }
@@ -1976,9 +2111,11 @@ private struct AssistantNLPEngine {
     private static func requiresRevenueCadencePrompt(
         source: RevenueSourceType?,
         text: String,
-        cadenceInfo: CadenceInfo
+        cadenceInfo: CadenceInfo,
+        lockedTimeline: TimelineProjection? = nil
     ) -> Bool {
         if cadenceInfo.isExplicit { return false }
+        if lockedTimeline != nil, source != nil { return false }
         if source == nil { return true }
         return true
     }
@@ -3383,16 +3520,16 @@ struct AssistantChatView: View {
             let resolution = AssistantNLPEngine.resolvePendingTransactionCache(
                 text,
                 cache: pendingTransactionCache,
-                currencySymbol: userSettings.selectedCurrencySymbol
+                currencySymbol: userSettings.selectedCurrencySymbol,
+                expenseStreams: expenseStreams,
+                revenueStreams: revenueStreams
             )
             pendingTransactionCache = resolution.remaining
             batchResult = resolution.result
             if !batchResult.commits.isEmpty {
                 pendingContext = .none
                 if batchResult.followUpQuestion == nil {
-                    pendingTransactionCache = []
-                    pendingOriginPhrase = nil
-                    cancelPendingTimeout()
+                    flushConversationStateAfterSuccessfulSave()
                 }
             } else {
                 pendingContext = batchResult.followUpContext
@@ -3429,9 +3566,7 @@ struct AssistantChatView: View {
         if !batchResult.commits.isEmpty {
             pendingContext = .none
             if batchResult.followUpQuestion == nil {
-                pendingTransactionCache = []
-                pendingOriginPhrase = nil
-                cancelPendingTimeout()
+                flushConversationStateAfterSuccessfulSave()
             }
         } else {
             pendingContext = batchResult.followUpContext
@@ -3497,6 +3632,12 @@ struct AssistantChatView: View {
         cancelPendingTimeout()
     }
 
+    private func flushConversationStateAfterSuccessfulSave() {
+        clearPendingTransactionState()
+        inputMessage = ""
+        isInputFieldFocused = false
+    }
+
     private func syncPendingTimeoutSchedule() {
         if pendingContext != .none || !pendingTransactionCache.isEmpty {
             schedulePendingTimeout()
@@ -3555,7 +3696,7 @@ struct AssistantChatView: View {
         if !result.commits.isEmpty {
             HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
             if result.followUpQuestion == nil {
-                clearPendingTransactionState()
+                flushConversationStateAfterSuccessfulSave()
             }
         }
 
@@ -3765,6 +3906,7 @@ struct AssistantChatView: View {
             tone: pending.isExpense ? .expenseConfirmation : .incomeConfirmation
         )
         clearModificationState()
+        flushConversationStateAfterSuccessfulSave()
     }
 
     private func rejectPendingModification() {
