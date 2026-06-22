@@ -23,7 +23,7 @@ struct ContentView: View {
                 Color(.systemGroupedBackground).ignoresSafeArea()
                 ProgressView("app.starting_up")
             }
-            .navigationTitle("app.title")
+            .navigationTitle("ABKI")
             .navigationBarTitleDisplayMode(.inline)
         }
         .onAppear(perform: resolveSettingsSynchronously)
@@ -217,7 +217,7 @@ private struct ContentRoot: View {
                     }
                 }
             }
-            .navigationTitle("app.title")
+            .navigationTitle("ABKI")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $isShowingKeypadSheet) {
                 StreamEntrySheet(
@@ -286,7 +286,7 @@ private struct ContentRoot: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(mode == .vault ? "\(mode.localizedTitle), Beta" : mode.localizedTitle)
+                .accessibilityLabel(mode == .vault ? "AI Vault, Beta" : mode.localizedTitle)
                 .accessibilityAddTraits(selectedMode == mode ? .isSelected : [])
             }
         }
@@ -302,7 +302,7 @@ private struct ContentRoot: View {
     private func appModeSegmentLabel(for mode: AppMode) -> some View {
         if mode == .vault {
             HStack(spacing: 4) {
-                Text(mode.localizedTitle)
+                Text("AI Vault")
                 Text(verbatim: "BETA")
                     .font(.system(size: 10, weight: .bold))
                     .padding(.horizontal, 6)
