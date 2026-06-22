@@ -820,6 +820,15 @@ private struct AssistantNLPEngine {
         "🔮 Future Projection Logged: Projected your recurring \(itemName) entry to \(currencySymbol)\(formatNumber(newAmount)) starting in \(targetMonthLabel)! All upcoming runway metrics adjusted."
     }
 
+    static func vaultUpdateSummaryLine(
+        itemName: String,
+        oldAmount: Double,
+        newAmount: Double,
+        currencySymbol: String
+    ) -> String {
+        "\(itemName): \(currencySymbol)\(formatNumber(oldAmount)) ➔ \(currencySymbol)\(formatNumber(newAmount))"
+    }
+
     static func modificationSuccessMessage(
         itemName: String,
         oldAmount: Double,
@@ -3888,6 +3897,7 @@ struct AssistantChatView: View {
 
     private func flushConversationStateAfterSuccessfulSave() {
         clearPendingTransactionState()
+        clearModificationState()
         inputMessage = ""
         isInputFieldFocused = false
     }
@@ -4153,7 +4163,12 @@ struct AssistantChatView: View {
             stream.grossAmount = newAmount
         }
 
-        let summaryLine = "\(pending.itemName): \(symbol)\(formatVaultAuditAmount(oldAmount)) ➔ \(symbol)\(formatVaultAuditAmount(newAmount))"
+        let summaryLine = AssistantNLPEngine.vaultUpdateSummaryLine(
+            itemName: pending.itemName,
+            oldAmount: oldAmount,
+            newAmount: newAmount,
+            currencySymbol: symbol
+        )
         let auditRecord = AIVaultRecord(
             actionKind: .update,
             itemName: pending.itemName,
@@ -4183,8 +4198,61 @@ struct AssistantChatView: View {
             successText,
             tone: pending.isExpense ? .expenseConfirmation : .incomeConfirmation
         )
-        clearModificationState()
         flushConversationStateAfterSuccessfulSave()
+    }
+
+    private func monthStart(for date: Date) -> Date {
+        Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: date)) ?? date
+    }
+
+    private func expenseSubcategory(for stream: ExpenseStream) -> ExpenseSubCategory {
+        ExpenseSubCategory.resolve(stored: stream.subCategory, in: stream.mainCategory)
+    }
+
+    private func truncateExpenseBaselineBefore(_ template: ExpenseStream, projectedStartDate: Date) {
+        guard monthStart(for: template.startDate) < monthStart(for: projectedStartDate) else { return }
+        guard let priorEnd = FinancialTimelineHelper.getPriorMonthEnd(for: projectedStartDate) else { return }
+
+        if let endDate = template.endDate {
+            template.endDate = min(endDate, priorEnd)
+        } else {
+            template.endDate = priorEnd
+        }
+    }
+
+    private func truncateRevenueBaselineBefore(_ template: RevenueStream, projectedStartDate: Date) {
+        guard monthStart(for: template.startDate) < monthStart(for: projectedStartDate) else { return }
+        guard let priorEnd = FinancialTimelineHelper.getPriorMonthEnd(for: projectedStartDate) else { return }
+
+        if let endDate = template.endDate {
+            template.endDate = min(endDate, priorEnd)
+        } else {
+            template.endDate = priorEnd
+        }
+    }
+
+    private func purgeOverlappingExpenseProjections(
+        in targetMonthStart: Date,
+        subcategory: ExpenseSubCategory,
+        keepingStreamID: String
+    ) {
+        for stream in expenseStreams where stream.id != keepingStreamID {
+            guard monthStart(for: stream.startDate) == targetMonthStart else { continue }
+            guard expenseSubcategory(for: stream) == subcategory else { continue }
+            modelContext.delete(stream)
+        }
+    }
+
+    private func purgeOverlappingRevenueProjections(
+        in targetMonthStart: Date,
+        sourceType: RevenueSourceType,
+        keepingStreamID: String
+    ) {
+        for stream in revenueStreams where stream.id != keepingStreamID {
+            guard monthStart(for: stream.startDate) == targetMonthStart else { continue }
+            guard stream.sourceType == sourceType else { continue }
+            modelContext.delete(stream)
+        }
     }
 
     private func applyHistoricalProjectionModification(
@@ -4195,6 +4263,11 @@ struct AssistantChatView: View {
         newAmount: Double,
         symbol: String
     ) {
+        let targetMonthStart = monthStart(for: projectedStartDate)
+        let resolvedStreamID: String
+        let categoryName: String
+        let isIncome: Bool
+
         if pending.isExpense {
             guard let template = expenseStreams.first(where: { $0.id == pending.streamID }) else {
                 appendAssistantMessage(String(localized: "assistant.modification_missing"), tone: .warning)
@@ -4202,19 +4275,57 @@ struct AssistantChatView: View {
                 return
             }
 
-            let projected = ExpenseStream(
-                mainCategory: template.mainCategory,
-                subCategory: template.subCategory,
-                amount: newAmount,
-                cadence: template.cadence,
-                frequency: template.frequency,
-                startDate: projectedStartDate,
-                endDate: template.endDate,
-                isAIGenerated: true,
-                aiSourcePhrase: pending.originPhrase
-            )
-            userSettings.attachExpenseStream(projected)
-            modelContext.insert(projected)
+            let subcategory = expenseSubcategory(for: template)
+            categoryName = template.mainCategory.localizedTitle
+            isIncome = false
+
+            if monthStart(for: template.startDate) == targetMonthStart {
+                template.amount = newAmount
+                template.aiSourcePhrase = pending.originPhrase
+                template.isAIGenerated = true
+                purgeOverlappingExpenseProjections(
+                    in: targetMonthStart,
+                    subcategory: subcategory,
+                    keepingStreamID: template.id
+                )
+                resolvedStreamID = template.id
+            } else {
+                truncateExpenseBaselineBefore(template, projectedStartDate: projectedStartDate)
+
+                if let existingForward = expenseStreams.first(where: { stream in
+                    stream.id != template.id
+                        && monthStart(for: stream.startDate) == targetMonthStart
+                        && expenseSubcategory(for: stream) == subcategory
+                }) {
+                    existingForward.amount = newAmount
+                    existingForward.cadence = template.cadence
+                    existingForward.frequency = template.frequency
+                    existingForward.aiSourcePhrase = pending.originPhrase
+                    existingForward.isAIGenerated = true
+                    resolvedStreamID = existingForward.id
+                } else {
+                    let projected = ExpenseStream(
+                        mainCategory: template.mainCategory,
+                        subCategory: template.subCategory,
+                        amount: newAmount,
+                        cadence: template.cadence,
+                        frequency: template.frequency,
+                        startDate: projectedStartDate,
+                        endDate: nil,
+                        isAIGenerated: true,
+                        aiSourcePhrase: pending.originPhrase
+                    )
+                    userSettings.attachExpenseStream(projected)
+                    modelContext.insert(projected)
+                    resolvedStreamID = projected.id
+                }
+
+                purgeOverlappingExpenseProjections(
+                    in: targetMonthStart,
+                    subcategory: subcategory,
+                    keepingStreamID: resolvedStreamID
+                )
+            }
         } else {
             guard let template = revenueStreams.first(where: { $0.id == pending.streamID }) else {
                 appendAssistantMessage(String(localized: "assistant.modification_missing"), tone: .warning)
@@ -4222,22 +4333,83 @@ struct AssistantChatView: View {
                 return
             }
 
-            let projected = RevenueStream(
-                name: template.name,
-                sourceType: template.sourceType,
-                grossAmount: newAmount,
-                isTaxed: template.isTaxed,
-                taxPercentage: template.taxPercentage,
-                cadence: template.cadence,
-                frequency: template.frequency,
-                startDate: projectedStartDate,
-                endDate: template.endDate,
-                isAIGenerated: true,
-                aiSourcePhrase: pending.originPhrase
-            )
-            userSettings.attachRevenueStream(projected)
-            modelContext.insert(projected)
+            categoryName = template.sourceType.localizedTitle
+            isIncome = true
+
+            if monthStart(for: template.startDate) == targetMonthStart {
+                template.grossAmount = newAmount
+                template.aiSourcePhrase = pending.originPhrase
+                template.isAIGenerated = true
+                purgeOverlappingRevenueProjections(
+                    in: targetMonthStart,
+                    sourceType: template.sourceType,
+                    keepingStreamID: template.id
+                )
+                resolvedStreamID = template.id
+            } else {
+                truncateRevenueBaselineBefore(template, projectedStartDate: projectedStartDate)
+
+                if let existingForward = revenueStreams.first(where: { stream in
+                    stream.id != template.id
+                        && monthStart(for: stream.startDate) == targetMonthStart
+                        && stream.sourceType == template.sourceType
+                }) {
+                    existingForward.grossAmount = newAmount
+                    existingForward.cadence = template.cadence
+                    existingForward.frequency = template.frequency
+                    existingForward.isTaxed = template.isTaxed
+                    existingForward.taxPercentage = template.taxPercentage
+                    existingForward.aiSourcePhrase = pending.originPhrase
+                    existingForward.isAIGenerated = true
+                    resolvedStreamID = existingForward.id
+                } else {
+                    let projected = RevenueStream(
+                        name: template.name,
+                        sourceType: template.sourceType,
+                        grossAmount: newAmount,
+                        isTaxed: template.isTaxed,
+                        taxPercentage: template.taxPercentage,
+                        cadence: template.cadence,
+                        frequency: template.frequency,
+                        startDate: projectedStartDate,
+                        endDate: nil,
+                        isAIGenerated: true,
+                        aiSourcePhrase: pending.originPhrase
+                    )
+                    userSettings.attachRevenueStream(projected)
+                    modelContext.insert(projected)
+                    resolvedStreamID = projected.id
+                }
+
+                purgeOverlappingRevenueProjections(
+                    in: targetMonthStart,
+                    sourceType: template.sourceType,
+                    keepingStreamID: resolvedStreamID
+                )
+            }
         }
+
+        let summaryLine = AssistantNLPEngine.vaultUpdateSummaryLine(
+            itemName: pending.itemName,
+            oldAmount: oldAmount,
+            newAmount: newAmount,
+            currencySymbol: symbol
+        )
+        let auditRecord = AIVaultRecord(
+            actionKind: .update,
+            itemName: pending.itemName,
+            categoryName: categoryName,
+            isIncome: isIncome,
+            amount: newAmount,
+            previousAmount: oldAmount,
+            summaryLine: summaryLine,
+            aiSourcePhrase: pending.originPhrase,
+            linkedStreamID: resolvedStreamID,
+            recordedAt: projectedStartDate,
+            ownerProfile: userSettings
+        )
+        userSettings.attachVaultRecord(auditRecord)
+        modelContext.insert(auditRecord)
 
         try? modelContext.save()
         HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
@@ -4249,7 +4421,6 @@ struct AssistantChatView: View {
             targetMonthLabel: targetMonthLabel
         )
         appendAssistantMessage(successText, tone: .futureProjection)
-        clearModificationState()
         flushConversationStateAfterSuccessfulSave()
     }
 
