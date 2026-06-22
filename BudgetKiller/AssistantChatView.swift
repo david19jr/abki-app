@@ -744,6 +744,8 @@ private struct AssistantNLPEngine {
 
     private static let modificationVerbMarkers = [
         "went up to", "went down to", "increased to", "decreased to",
+        "increase to", "increase", "decrease to", "decrease",
+        "raise to", "raised to", "lower to", "reduced to",
         "changed to", "update to", "set to", "update", "change",
     ]
 
@@ -822,6 +824,7 @@ private struct AssistantNLPEngine {
     private static func extractModificationTargetAmount(from lower: String) -> Double? {
         let prioritizedMarkers = [
             " went up to ", " went down to ", " increased to ", " decreased to ",
+            " increase to ", " decrease to ", " raise to ", " raised to ",
             " changed to ", " update to ", " set to ", " to ",
         ]
         for marker in prioritizedMarkers {
@@ -900,7 +903,8 @@ private struct AssistantNLPEngine {
         lower: String,
         expenseStreams: [ExpenseStream],
         revenueStreams: [RevenueStream],
-        selectedMonth: Date
+        selectedMonth: Date,
+        explicitTimeline: TimelineProjection? = nil
     ) -> ModificationProposal? {
         guard isModificationIntent(lower),
               let newAmount = extractModificationTargetAmount(from: lower)
@@ -908,15 +912,25 @@ private struct AssistantNLPEngine {
             return nil
         }
 
+        let timelineProjection = explicitTimeline ?? parseTimelineProjection(from: text)
+        let searchMonth = timelineProjection?.startDate ?? monthStart(for: selectedMonth)
+        let isScopedToExplicitMonth = timelineProjection != nil
+        let scopedMonthStart = isScopedToExplicitMonth ? monthStart(for: searchMonth) : nil
+
         var candidates: [LedgerStreamMatch] = []
 
         for expense in expenseStreams {
+            if isScopedToExplicitMonth,
+               monthStart(for: expense.startDate) != scopedMonthStart {
+                continue
+            }
+
             guard isStreamActiveInMonth(
                 startDate: expense.startDate,
                 endDate: expense.endDate,
                 cadence: expense.cadence,
                 frequency: expense.frequency,
-                targetMonth: selectedMonth
+                targetMonth: searchMonth
             ) else { continue }
 
             for (label, score) in searchableExpenseLabels(for: expense) where lower.contains(label) {
@@ -934,12 +948,17 @@ private struct AssistantNLPEngine {
         }
 
         for revenue in revenueStreams {
+            if isScopedToExplicitMonth,
+               monthStart(for: revenue.startDate) != scopedMonthStart {
+                continue
+            }
+
             guard isStreamActiveInMonth(
                 startDate: revenue.startDate,
                 endDate: revenue.endDate,
                 cadence: revenue.cadence,
                 frequency: revenue.frequency,
-                targetMonth: selectedMonth
+                targetMonth: searchMonth
             ) else { continue }
 
             for (label, score) in searchableRevenueLabels(for: revenue) where lower.contains(label) {
@@ -999,6 +1018,7 @@ private struct AssistantNLPEngine {
     private static let nextMonthTemporalPhrases = [
         "for next month",
         "in next month",
+        "on next month",
         "starting in next month",
         "starting next month",
         "next month",
@@ -1012,35 +1032,85 @@ private struct AssistantNLPEngine {
             return projectionForMonthOffset(1, from: referenceDate, calendar: calendar)
         }
 
+        var bestMatch: (month: Int, insistNextOccurrence: Bool, tokenLength: Int, position: Int)?
+
         for entry in monthTokenTable {
             let sortedTokens = entry.tokens.sorted { $0.count > $1.count }
             for token in sortedTokens {
-                let patterns = [
-                    "starting in \(token)",
-                    "for \(token)",
-                    " in \(token)",
-                    "in \(token)",
-                ]
+                guard containsMonthToken(token, in: lower) else { continue }
 
-                guard patterns.contains(where: { containsTemporalPhrase(lower, $0) }) else { continue }
+                let insistNextOccurrence = containsTemporalPhrase(lower, "next \(token)")
+                let hasExplicitQualifier = [
+                    "on \(token)",
+                    "in \(token)",
+                    "for \(token)",
+                    "starting in \(token)",
+                    "starting \(token)",
+                ].contains { containsTemporalPhrase(lower, $0) }
+
+                // Avoid treating the modal verb "may" as the month of May unless clearly qualified.
+                if entry.month == 5, !insistNextOccurrence, !hasExplicitQualifier {
+                    continue
+                }
 
                 guard
-                    let startDate = firstDayOfMonth(
-                        month: entry.month,
-                        referenceDate: referenceDate,
-                        calendar: calendar
-                    ),
-                    isFutureCalendarMonth(startDate, referenceDate: referenceDate, calendar: calendar)
+                    let tokenRange = rangeOfMonthToken(token, in: lower),
+                    hasExplicitQualifier || insistNextOccurrence || entry.month != 5
                 else { continue }
 
-                return TimelineProjection(
-                    startDate: startDate,
-                    monthLabel: displayMonthName(for: startDate, calendar: calendar)
+                let position = lower.distance(from: lower.startIndex, to: tokenRange.lowerBound)
+                let candidate = (
+                    month: entry.month,
+                    insistNextOccurrence: insistNextOccurrence,
+                    tokenLength: token.count,
+                    position: position
                 )
+
+                if let current = bestMatch {
+                    let candidateScore = (candidate.insistNextOccurrence ? 10_000 : 0)
+                        + candidate.tokenLength * 100
+                        - candidate.position
+                    let currentScore = (current.insistNextOccurrence ? 10_000 : 0)
+                        + current.tokenLength * 100
+                        - current.position
+                    if candidateScore > currentScore {
+                        bestMatch = candidate
+                    }
+                } else {
+                    bestMatch = candidate
+                }
             }
         }
 
-        return nil
+        guard let match = bestMatch,
+              let startDate = resolveMonthStart(
+                  month: match.month,
+                  referenceDate: referenceDate,
+                  insistNextOccurrence: match.insistNextOccurrence,
+                  calendar: calendar
+              )
+        else { return nil }
+
+        return TimelineProjection(
+            startDate: startDate,
+            monthLabel: displayMonthName(for: startDate, calendar: calendar)
+        )
+    }
+
+    private static func rangeOfMonthToken(_ token: String, in lower: String) -> Range<String.Index>? {
+        let pattern = #"\b"# + NSRegularExpression.escapedPattern(for: token) + #"\b"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
+            return lower.range(of: token)
+        }
+        let range = NSRange(lower.startIndex..<lower.endIndex, in: lower)
+        guard let match = regex.firstMatch(in: lower, range: range),
+              let swiftRange = Range(match.range, in: lower)
+        else { return nil }
+        return swiftRange
+    }
+
+    private static func monthStart(for date: Date, calendar: Calendar = .current) -> Date {
+        calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
     }
 
     static func futureMonthLabel(for startDate: Date, referenceDate: Date = Date()) -> String? {
@@ -1051,8 +1121,14 @@ private struct AssistantNLPEngine {
         return displayMonthName(for: startDate, calendar: calendar)
     }
 
-    private static func resolveTransactionStartDate(from sourcePhrase: String, referenceDate: Date = Date()) -> Date {
-        parseTimelineProjection(from: sourcePhrase, referenceDate: referenceDate)?.startDate ?? Date()
+    private static func resolveTransactionStartDate(
+        from sourcePhrase: String,
+        messageTimeline: TimelineProjection? = nil,
+        referenceDate: Date = Date()
+    ) -> Date {
+        parseTimelineProjection(from: sourcePhrase, referenceDate: referenceDate)?.startDate
+            ?? messageTimeline?.startDate
+            ?? Date()
     }
 
     private static func containsTemporalPhrase(_ text: String, _ phrase: String) -> Bool {
@@ -1083,13 +1159,31 @@ private struct AssistantNLPEngine {
         referenceDate: Date,
         calendar: Calendar
     ) -> Date? {
+        resolveMonthStart(
+            month: month,
+            referenceDate: referenceDate,
+            insistNextOccurrence: false,
+            calendar: calendar
+        )
+    }
+
+    private static func resolveMonthStart(
+        month: Int,
+        referenceDate: Date,
+        insistNextOccurrence: Bool,
+        calendar: Calendar
+    ) -> Date? {
         let referenceComponents = calendar.dateComponents([.year, .month], from: referenceDate)
         guard let currentMonth = referenceComponents.month, let currentYear = referenceComponents.year else {
             return nil
         }
 
         var year = currentYear
-        if month < currentMonth {
+        if insistNextOccurrence {
+            if month <= currentMonth {
+                year += 1
+            }
+        } else if month < currentMonth {
             year += 1
         }
 
@@ -1158,12 +1252,14 @@ private struct AssistantNLPEngine {
             return result
 
         case .logger:
+            let messageTimeline = parseTimelineProjection(from: clean)
             if let proposal = detectModificationProposal(
                 text: clean,
                 lower: lower,
                 expenseStreams: expenseStreams,
                 revenueStreams: revenueStreams,
-                selectedMonth: selectedMonth
+                selectedMonth: selectedMonth,
+                explicitTimeline: messageTimeline
             ) {
                 var result = AssistantBatchResult()
                 result.modificationProposal = proposal
@@ -1188,11 +1284,16 @@ private struct AssistantNLPEngine {
         }
 
         let segments = splitBatchEntries(from: clean)
+        let messageTimeline = parseTimelineProjection(from: clean)
         var result = AssistantBatchResult()
 
         for (index, segment) in segments.enumerated() {
             let entryLabel = "Entry \(index + 1): \"\(segment)\""
-            switch parseTransactionSegment(segment, currencySymbol: currencySymbol) {
+            switch parseTransactionSegment(
+                segment,
+                currencySymbol: currencySymbol,
+                messageTimeline: messageTimeline
+            ) {
             case .commit(let action):
                 result.commits.append(action)
                 result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol))
@@ -1304,7 +1405,12 @@ private struct AssistantNLPEngine {
         var normalizedEntry = entry
         normalizedEntry.sourcePhrase = preparedPhrase
 
-        switch parseTransactionSegment(preparedPhrase, currencySymbol: currencySymbol) {
+        switch parseTransactionSegment(
+            preparedPhrase,
+            currencySymbol: currencySymbol,
+            messageTimeline: parseTimelineProjection(from: preparedPhrase)
+                ?? parseTimelineProjection(from: entry.originalSourcePhrase)
+        ) {
         case .commit(let action):
             return (action, nil)
 
@@ -1531,6 +1637,7 @@ private struct AssistantNLPEngine {
                 )
                 result.commits = [action]
                 result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+                result.followUpContext = .none
 
             case .revenue(let amount, let source, let sourcePhrase):
                 guard let source else {
@@ -1553,6 +1660,7 @@ private struct AssistantNLPEngine {
                 )
                 result.commits = [action]
                 result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+                result.followUpContext = .none
             }
 
         case .awaitingRevenueSource(let amount, let cadence, let frequency, let sourcePhrase):
@@ -1571,6 +1679,7 @@ private struct AssistantNLPEngine {
             )
             result.commits = [action]
             result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+            result.followUpContext = .none
 
         case .awaitingExpenseSubcategory(let category, let amount, let cadence, let frequency, let sourcePhrase):
             let subcategory = matchSubCategory(in: lower) ?? category.defaultSubCategory
@@ -1584,6 +1693,7 @@ private struct AssistantNLPEngine {
             )
             result.commits = [action]
             result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+            result.followUpContext = .none
         }
 
         if !result.commits.isEmpty {
@@ -1616,7 +1726,8 @@ private struct AssistantNLPEngine {
 
     private static func parseTransactionSegment(
         _ segment: String,
-        currencySymbol: String
+        currencySymbol: String,
+        messageTimeline: TimelineProjection? = nil
     ) -> SegmentParseResult {
         let lower = segment.lowercased()
         guard let amount = extractAmount(from: lower) else {
@@ -1625,7 +1736,10 @@ private struct AssistantNLPEngine {
 
         let cadenceInfo = parseCadence(from: lower)
         let isRevenue = isRevenueSegment(lower)
-        let startDate = resolveTransactionStartDate(from: segment)
+        let startDate = resolveTransactionStartDate(
+            from: segment,
+            messageTimeline: messageTimeline
+        )
 
         if isRevenue {
             if let source = matchRevenueSource(in: lower) {
@@ -3273,7 +3387,16 @@ struct AssistantChatView: View {
             )
             pendingTransactionCache = resolution.remaining
             batchResult = resolution.result
-            pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
+            if !batchResult.commits.isEmpty {
+                pendingContext = .none
+                if batchResult.followUpQuestion == nil {
+                    pendingTransactionCache = []
+                    pendingOriginPhrase = nil
+                    cancelPendingTimeout()
+                }
+            } else {
+                pendingContext = batchResult.followUpContext
+            }
             notePendingOrigin(from: text, batchResult: batchResult)
             applyBatchResult(batchResult, fromPendingCacheResolution: true)
             refreshPendingOriginPhraseIfIdle()
@@ -3303,7 +3426,16 @@ struct AssistantChatView: View {
             pendingTransactionCache.append(contentsOf: batchResult.pendingEntries)
         }
 
-        pendingContext = batchResult.commits.isEmpty ? batchResult.followUpContext : .none
+        if !batchResult.commits.isEmpty {
+            pendingContext = .none
+            if batchResult.followUpQuestion == nil {
+                pendingTransactionCache = []
+                pendingOriginPhrase = nil
+                cancelPendingTimeout()
+            }
+        } else {
+            pendingContext = batchResult.followUpContext
+        }
         if batchResult.modificationProposal != nil {
             pendingModificationOriginPhrase = text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -3422,6 +3554,9 @@ struct AssistantChatView: View {
 
         if !result.commits.isEmpty {
             HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
+            if result.followUpQuestion == nil {
+                clearPendingTransactionState()
+            }
         }
 
         for confirmation in result.confirmations {
