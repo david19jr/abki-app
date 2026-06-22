@@ -169,7 +169,13 @@ struct PendingEntry: Identifiable, Equatable {
     var warningLine: String {
         switch missingKind {
         case .cadence:
-            return "\"\(sourcePhrase)\" — missing cadence for \(labelHint). Specify recurring, monthly, weekly, or one-time."
+            if let amount {
+                let formatted = amount.truncatingRemainder(dividingBy: 1) == 0
+                    ? String(format: "%.0f", amount)
+                    : String(format: "%.2f", amount)
+                return "I've noted your $\(formatted) entry! 📝 What is the recurrence cadence for this transaction?"
+            }
+            return "I've noted your entry! 📝 What is the recurrence cadence for this transaction?"
         case .amount:
             return "\"\(sourcePhrase)\" — missing amount."
         case .revenueSource:
@@ -187,6 +193,12 @@ private enum VaultPanelMode: String, CaseIterable, Identifiable {
     case vaultRecords = "Vault Records"
 
     var id: String { rawValue }
+}
+
+private struct VaultLedgerMonthSection: Identifiable {
+    let id: Date
+    let title: String
+    let entries: [VaultLedgerEntry]
 }
 
 private struct VaultLedgerEntry: Identifiable {
@@ -1567,8 +1579,12 @@ private struct AssistantNLPEngine {
                 result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol))
 
             case .needsCadence(let partial, let label):
+                let amount = partialAmount(from: partial)
                 if segments.count == 1 {
-                    result.followUpQuestion = cadenceFollowUpQuestion(for: label)
+                    result.followUpQuestion = cadenceClarificationMessage(
+                        amount: amount,
+                        currencySymbol: currencySymbol
+                    )
                     result.followUpContext = .awaitingCadence(partial: partial)
                 } else {
                     result.pendingEntries.append(
@@ -1576,11 +1592,10 @@ private struct AssistantNLPEngine {
                             sourcePhrase: segment,
                             labelHint: label,
                             partial: partial,
-                            amount: partialAmount(from: partial),
+                            amount: amount,
                             missingKind: .cadence
                         )
                     )
-                    result.warnings.append("\(entryLabel) — missing cadence for \(label). Resend with recurring or one-time details.")
                 }
 
             case .needsAmount:
@@ -2305,6 +2320,10 @@ private struct AssistantNLPEngine {
             )
         }
         return CadenceInfo(cadence: .oneTime, frequency: .monthly, isExplicit: true)
+    }
+
+    static func cadenceClarificationMessage(amount: Double, currencySymbol: String) -> String {
+        "I've noted your \(currencySymbol)\(formatNumber(amount)) entry! 📝 What is the recurrence cadence for this transaction?"
     }
 
     private static func cadenceFollowUpQuestion(for label: String) -> String {
@@ -3082,9 +3101,9 @@ struct AssistantChatView: View {
     @Bindable var userSettings: UserProfileSettings
     let selectedMonthDate: Date
 
-    @Query private var expenseStreams: [ExpenseStream]
-    @Query private var revenueStreams: [RevenueStream]
-    @Query private var vaultRecords: [AIVaultRecord]
+    @Query(sort: \ExpenseStream.startDate, order: .reverse) private var expenseStreams: [ExpenseStream]
+    @Query(sort: \RevenueStream.startDate, order: .reverse) private var revenueStreams: [RevenueStream]
+    @Query(sort: \AIVaultRecord.recordedAt, order: .reverse) private var vaultRecords: [AIVaultRecord]
 
     @State private var chatHistory: [ChatMessage] = []
     @State private var inputMessage: String = ""
@@ -3288,6 +3307,46 @@ struct AssistantChatView: View {
         }
 
         return entries.sorted { $0.timestamp > $1.timestamp }
+    }
+
+    private var vaultLedgerMonthSections: [VaultLedgerMonthSection] {
+        let calendar = Calendar.current
+        var grouped: [Date: [VaultLedgerEntry]] = [:]
+
+        for entry in vaultLedgerEntries {
+            let monthStart = calendar.date(
+                from: calendar.dateComponents([.year, .month], from: entry.timestamp)
+            ) ?? entry.timestamp
+            grouped[monthStart, default: []].append(entry)
+        }
+
+        return grouped.keys
+            .sorted(by: >)
+            .map { monthStart in
+                VaultLedgerMonthSection(
+                    id: monthStart,
+                    title: vaultMonthSectionTitle(for: monthStart),
+                    entries: (grouped[monthStart] ?? []).sorted { $0.timestamp > $1.timestamp }
+                )
+            }
+    }
+
+    private func vaultMonthSectionTitle(for monthStart: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale.current
+        formatter.dateFormat = "MMMM yyyy"
+        return "🗓️ \(formatter.string(from: monthStart).uppercased())"
+    }
+
+    private func vaultMonthSectionBanner(_ title: String) -> some View {
+        Text(title)
+            .font(.caption)
+            .fontWeight(.bold)
+            .foregroundColor(.primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .liquidGlassCard()
     }
 
     private var assistantTimelineView: some View {
@@ -3601,9 +3660,15 @@ struct AssistantChatView: View {
                 .padding(.vertical, 48)
                 .contentShape(Rectangle())
             } else {
-                LazyVStack(spacing: 12) {
-                    ForEach(vaultLedgerEntries) { entry in
-                        vaultRecordCard(entry)
+                LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
+                    ForEach(vaultLedgerMonthSections) { section in
+                        Section {
+                            ForEach(section.entries) { entry in
+                                vaultRecordCard(entry)
+                            }
+                        } header: {
+                            vaultMonthSectionBanner(section.title)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -4040,10 +4105,10 @@ struct AssistantChatView: View {
     }
 
     private func appendPendingBatchWarningCard() {
-        let warningBody = pendingTransactionCache
+        let pendingBody = pendingTransactionCache
             .map(\.warningLine)
-            .joined(separator: "\n")
-        appendAssistantMessage("Still pending:\n\(warningBody)", tone: .assistantStandard)
+            .joined(separator: "\n\n")
+        appendAssistantMessage(pendingBody, tone: .assistantStandard)
     }
 
     private func authenticateAndDeliverSecureQuery(_ route: SecureQueryRoute) {
