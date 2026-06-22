@@ -333,6 +333,14 @@ struct SetupView: View {
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
+
+            // MARK: - 6. LEGAL
+            Section(header: Text("setup.privacy_policy_title")) {
+                Text("setup.privacy_policy_body")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .listStyle(.insetGrouped)
         .scrollIndicators(.visible)
