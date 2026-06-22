@@ -197,6 +197,7 @@ private enum VaultPanelMode: String, CaseIterable, Identifiable {
 
 private struct VaultLedgerMonthSection: Identifiable {
     let id: Date
+    let monthIdentifier: String
     let title: String
     let entries: [VaultLedgerEntry]
 }
@@ -3123,6 +3124,7 @@ struct AssistantChatView: View {
     @State private var pendingModificationOriginPhrase: String = ""
     @State private var offTopicTurnCount: Int = 0
     @State private var panelMode: VaultPanelMode = .assistant
+    @State private var expandedMonths: [String: Bool] = [:]
     @State private var isEvaluatingBiometrics: Bool = false
     @State private var lastAuthTime: Date?
 
@@ -3154,8 +3156,11 @@ struct AssistantChatView: View {
             .padding(.horizontal)
             .padding(.top, 8)
             .padding(.bottom, 4)
-            .onChange(of: panelMode) { _, _ in
+            .onChange(of: panelMode) { _, newMode in
                 HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+                if newMode == .vaultRecords {
+                    seedExpandedVaultMonthIfNeeded()
+                }
             }
 
             if isFreeBetaBannerVisible {
@@ -3215,6 +3220,7 @@ struct AssistantChatView: View {
             Text("assistant.welcome_dismiss_message")
         }
         .onAppear {
+            seedExpandedVaultMonthIfNeeded()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 if panelMode == .assistant {
                     isInputFieldFocused = true
@@ -3325,28 +3331,60 @@ struct AssistantChatView: View {
             .map { monthStart in
                 VaultLedgerMonthSection(
                     id: monthStart,
+                    monthIdentifier: Self.vaultMonthIdentifier(for: monthStart),
                     title: vaultMonthSectionTitle(for: monthStart),
                     entries: (grouped[monthStart] ?? []).sorted { $0.timestamp > $1.timestamp }
                 )
             }
     }
 
-    private func vaultMonthSectionTitle(for monthStart: Date) -> String {
+    private static func vaultMonthIdentifier(for monthStart: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale.current
         formatter.dateFormat = "MMMM yyyy"
-        return "🗓️ \(formatter.string(from: monthStart).uppercased())"
+        return formatter.string(from: monthStart).uppercased()
     }
 
-    private func vaultMonthSectionBanner(_ title: String) -> some View {
-        Text(title)
-            .font(.caption)
-            .fontWeight(.bold)
-            .foregroundColor(.primary)
+    private func seedExpandedVaultMonthIfNeeded() {
+        let activeMonthIdentifier = Self.vaultMonthIdentifier(for: selectedMonthDate)
+        if expandedMonths[activeMonthIdentifier] != true {
+            expandedMonths[activeMonthIdentifier] = true
+        }
+    }
+
+    private func vaultMonthSectionTitle(for monthStart: Date) -> String {
+        "🗓️ \(Self.vaultMonthIdentifier(for: monthStart))"
+    }
+
+    private func vaultMonthSectionBanner(title: String, monthIdentifier: String) -> some View {
+        let isExpanded = expandedMonths[monthIdentifier] == true
+
+        return Button {
+            withAnimation(.spring()) {
+                expandedMonths[monthIdentifier] = !isExpanded
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Text(title)
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(.primary)
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .animation(.spring(), value: isExpanded)
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
+            .contentShape(Rectangle())
             .liquidGlassCard()
+        }
+        .buttonStyle(.plain)
     }
 
     private var assistantTimelineView: some View {
@@ -3663,11 +3701,16 @@ struct AssistantChatView: View {
                 LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
                     ForEach(vaultLedgerMonthSections) { section in
                         Section {
-                            ForEach(section.entries) { entry in
-                                vaultRecordCard(entry)
+                            if expandedMonths[section.monthIdentifier] == true {
+                                ForEach(section.entries) { entry in
+                                    vaultRecordCard(entry)
+                                }
                             }
                         } header: {
-                            vaultMonthSectionBanner(section.title)
+                            vaultMonthSectionBanner(
+                                title: section.title,
+                                monthIdentifier: section.monthIdentifier
+                            )
                         }
                     }
                 }
