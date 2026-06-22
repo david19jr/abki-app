@@ -12,6 +12,7 @@ enum ChatBubbleTone {
     case assistantStandard
     case incomeConfirmation
     case expenseConfirmation
+    case futureProjection
     case warning
 }
 
@@ -58,6 +59,7 @@ struct ChatMessage: Identifiable {
     }
 
     static func toneForConfirmation(_ text: String) -> ChatBubbleTone {
+        if text.hasPrefix("🔮 Future Projection Logged:") { return .futureProjection }
         if text.contains(" from ") { return .incomeConfirmation }
         if text.contains(" to ") { return .expenseConfirmation }
         return .assistantStandard
@@ -778,15 +780,18 @@ private struct AssistantNLPEngine {
         itemName: String,
         oldAmount: Double,
         newAmount: Double,
-        currencySymbol: String
+        currencySymbol: String,
+        targetMonthLabel: String? = nil
     ) -> String {
-        String(
+        let base = String(
             format: String(localized: "assistant.modification_proposal"),
             itemName,
             currencySymbol,
             formatNumber(oldAmount),
             formatNumber(newAmount)
         )
+        guard let targetMonthLabel else { return base }
+        return "\(base) (scoped to \(targetMonthLabel))"
     }
 
     static func modificationSuccessMessage(
@@ -920,18 +925,17 @@ private struct AssistantNLPEngine {
         var candidates: [LedgerStreamMatch] = []
 
         for expense in expenseStreams {
-            if isScopedToExplicitMonth,
-               monthStart(for: expense.startDate) != scopedMonthStart {
-                continue
+            if isScopedToExplicitMonth {
+                guard monthStart(for: expense.startDate) == scopedMonthStart else { continue }
+            } else {
+                guard isStreamActiveInMonth(
+                    startDate: expense.startDate,
+                    endDate: expense.endDate,
+                    cadence: expense.cadence,
+                    frequency: expense.frequency,
+                    targetMonth: searchMonth
+                ) else { continue }
             }
-
-            guard isStreamActiveInMonth(
-                startDate: expense.startDate,
-                endDate: expense.endDate,
-                cadence: expense.cadence,
-                frequency: expense.frequency,
-                targetMonth: searchMonth
-            ) else { continue }
 
             for (label, score) in searchableExpenseLabels(for: expense) where lower.contains(label) {
                 let subcategory = ExpenseSubCategory.resolve(stored: expense.subCategory, in: expense.mainCategory)
@@ -948,18 +952,17 @@ private struct AssistantNLPEngine {
         }
 
         for revenue in revenueStreams {
-            if isScopedToExplicitMonth,
-               monthStart(for: revenue.startDate) != scopedMonthStart {
-                continue
+            if isScopedToExplicitMonth {
+                guard monthStart(for: revenue.startDate) == scopedMonthStart else { continue }
+            } else {
+                guard isStreamActiveInMonth(
+                    startDate: revenue.startDate,
+                    endDate: revenue.endDate,
+                    cadence: revenue.cadence,
+                    frequency: revenue.frequency,
+                    targetMonth: searchMonth
+                ) else { continue }
             }
-
-            guard isStreamActiveInMonth(
-                startDate: revenue.startDate,
-                endDate: revenue.endDate,
-                cadence: revenue.cadence,
-                frequency: revenue.frequency,
-                targetMonth: searchMonth
-            ) else { continue }
 
             for (label, score) in searchableRevenueLabels(for: revenue) where lower.contains(label) {
                 let displayName = revenue.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -991,6 +994,78 @@ private struct AssistantNLPEngine {
             oldAmount: best.currentAmount,
             newAmount: newAmount
         )
+    }
+
+    private struct FutureModificationInsert {
+        let action: AssistantCommitAction
+        let confirmation: String
+    }
+
+    private static func futureProjectionInstantiationMessage(
+        itemName: String,
+        monthLabel: String,
+        amount: Double,
+        currencySymbol: String
+    ) -> String {
+        "🔮 Future Projection Logged: Instantiated a new recurring \(itemName) entry for \(monthLabel) at \(currencySymbol)\(formatNumber(amount))! All upcoming runway metrics adjusted."
+    }
+
+    /// When a future-month update phrase finds no anchored match, instantiate an independent recurring stream for that month.
+    private static func buildFutureScopedModificationInsert(
+        text: String,
+        lower: String,
+        lockedTimeline: TimelineProjection,
+        newAmount: Double,
+        currencySymbol: String,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream]
+    ) -> FutureModificationInsert? {
+        let startDate = lockedTimeline.startDate
+        let monthLabel = lockedTimeline.monthLabel
+
+        if isRevenueSegment(lower), let source = matchRevenueSource(in: lower) {
+            let cadence = profileCadenceForRevenueSource(source, in: revenueStreams)
+            let action = AssistantCommitAction.revenue(
+                amount: newAmount,
+                source: source,
+                cadence: cadence.cadence,
+                frequency: cadence.frequency,
+                startDate: startDate,
+                sourcePhrase: text
+            )
+            return FutureModificationInsert(
+                action: action,
+                confirmation: futureProjectionInstantiationMessage(
+                    itemName: source.localizedTitle,
+                    monthLabel: monthLabel,
+                    amount: newAmount,
+                    currencySymbol: currencySymbol
+                )
+            )
+        }
+
+        if let subcategory = matchSubCategory(in: lower) {
+            let cadence = profileCadenceForExpenseSubcategory(subcategory, in: expenseStreams)
+            let action = AssistantCommitAction.expense(
+                amount: newAmount,
+                subcategory: subcategory,
+                cadence: cadence.cadence,
+                frequency: cadence.frequency,
+                startDate: startDate,
+                sourcePhrase: text
+            )
+            return FutureModificationInsert(
+                action: action,
+                confirmation: futureProjectionInstantiationMessage(
+                    itemName: subcategory.localizedTitle,
+                    monthLabel: monthLabel,
+                    amount: newAmount,
+                    currencySymbol: currencySymbol
+                )
+            )
+        }
+
+        return nil
     }
 
     // MARK: - Timeline Projection Engine
@@ -1301,8 +1376,27 @@ private struct AssistantNLPEngine {
                 itemName: proposal.itemName,
                 oldAmount: proposal.oldAmount,
                 newAmount: proposal.newAmount,
-                currencySymbol: currencySymbol
+                currencySymbol: currencySymbol,
+                targetMonthLabel: lockedTimeline?.monthLabel
             )
+            return result
+        }
+
+        if let lockedTimeline,
+           isModificationIntent(lower),
+           let updateAmount = extractModificationTargetAmount(from: lower),
+           let futureInsert = buildFutureScopedModificationInsert(
+               text: clean,
+               lower: lower,
+               lockedTimeline: lockedTimeline,
+               newAmount: updateAmount,
+               currencySymbol: currencySymbol,
+               expenseStreams: expenseStreams,
+               revenueStreams: revenueStreams
+           ) {
+            var result = AssistantBatchResult()
+            result.commits = [futureInsert.action]
+            result.confirmations = [futureInsert.confirmation]
             return result
         }
 
@@ -3156,6 +3250,17 @@ struct AssistantChatView: View {
 
     private func chatBubble(for message: ChatMessage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if message.tone == .futureProjection {
+                Text("🔮 FUTURE PROJECTION")
+                    .font(.caption2)
+                    .fontWeight(.bold)
+                    .foregroundColor(.purple)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.purple.opacity(0.15))
+                    .clipShape(Capsule())
+            }
+
             if let quotedReply = message.quotedReply, !quotedReply.isEmpty {
                 pendingQuoteReplyCapsule(quotedReply)
             }
@@ -3256,6 +3361,14 @@ struct AssistantChatView: View {
                 }
                 .clipShape(shape)
 
+        case .futureProjection:
+            shape
+                .fill(Color.purple.opacity(0.16))
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                }
+                .clipShape(shape)
+
         case .warning:
             shape
                 .fill(Color.red.opacity(0.15))
@@ -3276,6 +3389,8 @@ struct AssistantChatView: View {
             return Self.dashboardOrange.opacity(0.42)
         case .expenseConfirmation:
             return Self.dashboardPurple.opacity(0.42)
+        case .futureProjection:
+            return Color.purple.opacity(0.45)
         case .warning:
             return Color.red.opacity(0.45)
         }
@@ -3289,6 +3404,8 @@ struct AssistantChatView: View {
             return Self.dashboardOrange.opacity(0.10)
         case .expenseConfirmation:
             return Self.dashboardPurple.opacity(0.10)
+        case .futureProjection:
+            return Color.purple.opacity(0.12)
         case .warning:
             return Color.red.opacity(0.08)
         case .assistantStandard:
