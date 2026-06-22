@@ -4782,6 +4782,87 @@ private struct VoiceRecordingSheet: View {
     }
 }
 
+// MARK: - App Intents System Action Bridge
+
+enum ABKIIntentBridge {
+    @MainActor
+    static func processSystemPhrase(_ phrase: String) throws -> Bool {
+        let trimmedPhrase = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPhrase.isEmpty else { return false }
+
+        let container = try ABKISystemModelAccess.makeSharedContainer()
+        let context = container.mainContext
+
+        guard let settings = try ABKISystemModelAccess.fetchUserSettings(from: context) else {
+            return false
+        }
+
+        let expenseStreams = try context.fetch(FetchDescriptor<ExpenseStream>())
+        let revenueStreams = try context.fetch(FetchDescriptor<RevenueStream>())
+
+        let batchResult = AssistantNLPEngine.parseUserMessage(
+            trimmedPhrase,
+            currencySymbol: settings.selectedCurrencySymbol,
+            offTopicTurnCount: 0,
+            expenseStreams: expenseStreams,
+            revenueStreams: revenueStreams,
+            userSettings: settings,
+            selectedMonth: ABKISystemModelAccess.currentMonthAnchor()
+        )
+
+        guard !batchResult.commits.isEmpty else { return false }
+
+        for action in batchResult.commits {
+            applySystemActionCommit(action, settings: settings, context: context)
+        }
+
+        return true
+    }
+
+    @MainActor
+    private static func applySystemActionCommit(
+        _ action: AssistantCommitAction,
+        settings: UserProfileSettings,
+        context: ModelContext
+    ) {
+        switch action {
+        case .expense(let amount, let subcategory, let cadence, let frequency, let startDate, let sourcePhrase):
+            let expense = ExpenseStream(
+                mainCategory: subcategory.parentCategory,
+                subCategory: subcategory.rawValue,
+                amount: amount,
+                cadence: cadence,
+                frequency: frequency,
+                startDate: startDate,
+                endDate: nil,
+                isAIGenerated: true,
+                aiSourcePhrase: sourcePhrase
+            )
+            settings.attachExpenseStream(expense)
+            context.insert(expense)
+
+        case .revenue(let amount, let source, let cadence, let frequency, let startDate, let sourcePhrase):
+            let revenue = RevenueStream(
+                name: String(localized: "assistant.ai_entry_prefix \(source.localizedTitle)"),
+                sourceType: source,
+                grossAmount: amount,
+                isTaxed: false,
+                taxPercentage: 0.0,
+                cadence: cadence,
+                frequency: frequency,
+                startDate: startDate,
+                endDate: nil,
+                isAIGenerated: true,
+                aiSourcePhrase: sourcePhrase
+            )
+            settings.attachRevenueStream(revenue)
+            context.insert(revenue)
+        }
+
+        try? context.save()
+    }
+}
+
 // MARK: - Live Audio Waveform Visualizer
 
 private struct LiveAudioWaveformView: View {
