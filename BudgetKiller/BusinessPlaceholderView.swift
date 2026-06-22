@@ -1,7 +1,12 @@
 import SwiftUI
+import SwiftData
+import UserNotifications
 
 struct BusinessPlaceholderView: View {
+    @Environment(\.modelContext) private var modelContext
     @Bindable var userSettings: UserProfileSettings
+
+    @State private var showFutureProjection = false
 
     private let theme = AppAssetPalette()
     private let previewCardCornerRadius: CGFloat = 24
@@ -64,6 +69,9 @@ struct BusinessPlaceholderView: View {
                 }
             }
             .tint(.purple)
+            .onChange(of: userSettings.isBusinessNotifyEnabled) { _, isEnabled in
+                handleBusinessNotifyToggle(isEnabled)
+            }
         }
         .padding()
         .background(theme.surfaceCard)
@@ -71,7 +79,7 @@ struct BusinessPlaceholderView: View {
     }
 
     private var featureShadowPreviewCard: some View {
-        featureShadowPreviewTeaserContent
+        featureShadowPreviewTeaserContent(isInteractive: showFutureProjection)
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
@@ -80,9 +88,14 @@ struct BusinessPlaceholderView: View {
                     .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 4)
             )
             .overlay {
-                proTierVaultCover
+                previewTransitionOverlay
             }
             .clipShape(RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous))
+            .overlay {
+                if showFutureProjection {
+                    futureProjectionTimelineBorder
+                }
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous)
                     .stroke(
@@ -94,9 +107,76 @@ struct BusinessPlaceholderView: View {
                         lineWidth: 1
                     )
             )
+            .animation(.spring(response: 0.55, dampingFraction: 0.82), value: showFutureProjection)
     }
 
-    private var featureShadowPreviewTeaserContent: some View {
+    @ViewBuilder
+    private var previewTransitionOverlay: some View {
+        if showFutureProjection {
+            futureProjectionRevealLayer
+                .transition(
+                    .scale(scale: 0.001, anchor: .center)
+                        .combined(with: .opacity)
+                )
+        } else {
+            proTierVaultCover
+                .transition(
+                    .scale(scale: 0.001, anchor: .center)
+                        .combined(with: .opacity)
+                )
+        }
+    }
+
+    private var futureProjectionTimelineBorder: some View {
+        RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous)
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color.purple.opacity(0.95),
+                        proTierGold.opacity(0.9),
+                        Color.blue.opacity(0.85),
+                        proTierGold.opacity(0.75),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 2.5
+            )
+            .shadow(color: Color.purple.opacity(0.35), radius: 14, x: 0, y: 0)
+            .shadow(color: proTierGold.opacity(0.28), radius: 10, x: 0, y: 4)
+            .allowsHitTesting(false)
+    }
+
+    private var futureProjectionRevealLayer: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.clear
+
+            Button {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) {
+                    showFutureProjection = false
+                }
+                HapticFeedbackEngine.triggerImpact(.medium, enabled: userSettings.isHapticFeedbackEnabled)
+            } label: {
+                Text("↩️ Close Preview")
+                    .font(.caption2)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial)
+                    .clipShape(Capsule(style: .continuous))
+                    .overlay {
+                        Capsule(style: .continuous)
+                            .stroke(Color.white.opacity(0.35), lineWidth: 0.5)
+                    }
+            }
+            .buttonStyle(.plain)
+            .padding(10)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous))
+    }
+
+    private func featureShadowPreviewTeaserContent(isInteractive: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(systemName: "wand.and.stars")
@@ -138,7 +218,7 @@ struct BusinessPlaceholderView: View {
                     RoundedRectangle(cornerRadius: 10)
                         .stroke(Color.purple.opacity(0.2), lineWidth: 1)
                 )
-                .allowsHitTesting(false)
+                .allowsHitTesting(isInteractive)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("business.predictive_matches")
@@ -149,12 +229,14 @@ struct BusinessPlaceholderView: View {
                         suggestionPill(
                             title: "business.pill_marketing",
                             subtitle: "business.pill_standard_parent",
-                            isPrimary: false
+                            isPrimary: false,
+                            isInteractive: isInteractive
                         )
                         suggestionPill(
                             title: "business.pill_facebook_ads",
                             subtitle: "business.pill_custom_subtype",
-                            isPrimary: true
+                            isPrimary: true,
+                            isInteractive: isInteractive
                         )
                     }
 
@@ -162,14 +244,15 @@ struct BusinessPlaceholderView: View {
                         suggestionPill(
                             title: "business.pill_marketing_facebook",
                             subtitle: "business.pill_suggested_entry",
-                            isPrimary: true
+                            isPrimary: true,
+                            isInteractive: isInteractive
                         )
                     }
 
-                    vendorAttachmentRow
+                    vendorAttachmentRow(isInteractive: isInteractive)
                 }
             }
-            .opacity(0.85)
+            .opacity(isInteractive ? 1 : 0.85)
 
             Text("business.caption")
                 .font(.caption)
@@ -209,36 +292,61 @@ struct BusinessPlaceholderView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
 
-                Text("✨ Coming Soon in Pro Tier")
-                    .font(.caption)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.purple, Color.purple.opacity(0.78)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    )
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .stroke(proTierGold.opacity(0.45), lineWidth: 1)
+                Button {
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) {
+                        showFutureProjection = true
                     }
-                    .shadow(color: Color.purple.opacity(0.25), radius: 8, x: 0, y: 4)
+                    HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+                } label: {
+                    Text("✨ Coming Soon in Pro Tier")
+                        .font(.caption)
+                        .fontWeight(.bold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Color.purple, Color.purple.opacity(0.78)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                        )
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .stroke(proTierGold.opacity(0.45), lineWidth: 1)
+                        }
+                        .shadow(color: Color.purple.opacity(0.25), radius: 8, x: 0, y: 4)
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 30)
         }
         .clipShape(RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous))
-        .allowsHitTesting(true)
+        .allowsHitTesting(!showFutureProjection)
     }
 
-    private var vendorAttachmentRow: some View {
+    private func handleBusinessNotifyToggle(_ isEnabled: Bool) {
+        if isEnabled {
+            Task {
+                let granted = await BusinessReleaseNotificationScheduler.requestAuthorizationAndSchedule()
+                await MainActor.run {
+                    if !granted {
+                        userSettings.isBusinessNotifyEnabled = false
+                    }
+                    try? modelContext.save()
+                }
+            }
+        } else {
+            BusinessReleaseNotificationScheduler.cancelReleaseNotification()
+            try? modelContext.save()
+        }
+    }
+
+    private func vendorAttachmentRow(isInteractive: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("business.attached_vendor")
                 .font(.caption2)
@@ -281,11 +389,16 @@ struct BusinessPlaceholderView: View {
                 RoundedRectangle(cornerRadius: 10)
                     .stroke(Color.blue.opacity(0.2), lineWidth: 1)
             )
-            .allowsHitTesting(false)
+            .allowsHitTesting(isInteractive)
         }
     }
 
-    private func suggestionPill(title: LocalizedStringKey, subtitle: LocalizedStringKey, isPrimary: Bool) -> some View {
+    private func suggestionPill(
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey,
+        isPrimary: Bool,
+        isInteractive: Bool
+    ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption)
@@ -303,7 +416,53 @@ struct BusinessPlaceholderView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(isPrimary ? Color.purple.opacity(0.35) : Color.clear, lineWidth: 1)
         )
-        .allowsHitTesting(false)
+        .allowsHitTesting(isInteractive)
+    }
+}
+
+private enum BusinessReleaseNotificationScheduler {
+    static let notificationIdentifier = "com.david.BudgetKiller.business.v11.release"
+
+    static func requestAuthorizationAndSchedule() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+
+        do {
+            let granted = try await center.requestAuthorization(options: [.alert, .sound])
+            guard granted else { return false }
+            await scheduleReleaseNotification()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    static func scheduleReleaseNotification() async {
+        let content = UNMutableNotificationContent()
+        content.title = "ABKI for Business is Here 👑"
+        content.body = "Pro Tier V1.1 has landed! Unlock elite corporate asset intelligence, tax separation shields, custom client invoicing, and multi-user runway projections."
+        content.sound = .default
+
+        var releaseComponents = DateComponents()
+        releaseComponents.year = 2026
+        releaseComponents.month = 9
+        releaseComponents.day = 1
+        releaseComponents.hour = 10
+        releaseComponents.minute = 0
+
+        let trigger = UNCalendarNotificationTrigger(dateMatching: releaseComponents, repeats: false)
+        let request = UNNotificationRequest(
+            identifier: notificationIdentifier,
+            content: content,
+            trigger: trigger
+        )
+
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    static func cancelReleaseNotification() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(
+            withIdentifiers: [notificationIdentifier]
+        )
     }
 }
 
