@@ -4,6 +4,9 @@ struct BusinessPlaceholderView: View {
     @Bindable var userSettings: UserProfileSettings
 
     private let theme = AppAssetPalette()
+    private let previewCardCornerRadius: CGFloat = 24
+    private let proTierGold = Color(red: 0.82, green: 0.62, blue: 0.18)
+    private let proTierBronze = Color(red: 0.62, green: 0.42, blue: 0.14)
 
     var body: some View {
         ScrollView {
@@ -68,6 +71,32 @@ struct BusinessPlaceholderView: View {
     }
 
     private var featureShadowPreviewCard: some View {
+        featureShadowPreviewTeaserContent
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous)
+                    .fill(theme.surfaceCard)
+                    .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 4)
+            )
+            .overlay {
+                proTierVaultCover
+            }
+            .clipShape(RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.purple.opacity(0.3), Color.blue.opacity(0.15)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            )
+    }
+
+    private var featureShadowPreviewTeaserContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(systemName: "wand.and.stars")
@@ -147,23 +176,66 @@ struct BusinessPlaceholderView: View {
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding()
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(theme.surfaceCard)
-                .shadow(color: Color.black.opacity(0.06), radius: 8, x: 0, y: 4)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(
-                    LinearGradient(
-                        colors: [Color.purple.opacity(0.3), Color.blue.opacity(0.15)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-        )
+    }
+
+    private var proTierVaultCover: some View {
+        ZStack {
+            Color.yellow.opacity(0.06)
+                .background(.ultraThinMaterial)
+
+            VStack(spacing: 18) {
+                HStack(spacing: 10) {
+                    Image(systemName: "crown.fill")
+                        .font(.title2)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [proTierGold, proTierBronze],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+
+                    Text("👑 ABKI FOR BUSINESS • PRO TIER PREVIEW")
+                        .font(.system(size: 14, weight: .bold))
+                        .kerning(1.2)
+                        .foregroundColor(.primary)
+                        .multilineTextAlignment(.center)
+                }
+
+                Text("Unlock elite corporate asset intelligence, automated tax separation shields, custom client invoicing, and multi-user business runway projections in our upcoming premium V1.1 expansion update.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+
+                Text("✨ Coming Soon in Pro Tier")
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.purple, Color.purple.opacity(0.78)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                    )
+                    .overlay {
+                        Capsule(style: .continuous)
+                            .stroke(proTierGold.opacity(0.45), lineWidth: 1)
+                    }
+                    .shadow(color: Color.purple.opacity(0.25), radius: 8, x: 0, y: 4)
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 30)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: previewCardCornerRadius, style: .continuous))
+        .allowsHitTesting(true)
     }
 
     private var vendorAttachmentRow: some View {
