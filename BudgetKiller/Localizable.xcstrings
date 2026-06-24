@@ -4405,6 +4405,29 @@
         }
       }
     },
+    "subcategory.dining_miscellaneous" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Miscellaneous"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misceláneos"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diversos"
+          }
+        }
+      }
+    },
     "subcategory.electric_bill" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4802,7 +4825,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restaurant Dinner"
+            "value" : "Restaurant Dining"
           }
         },
         "es-419" : {

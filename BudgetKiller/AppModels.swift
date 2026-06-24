@@ -89,6 +89,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case groceries = "Groceries"
     case restaurantDinner = "Restaurant Dinner"
     case fastFood = "Fast Food"
+    case diningMiscellaneous = "Dining Miscellaneous"
     case electricBill = "Electric Bill"
     case waterUtility = "Water Utility"
     case internetPlan = "Internet Plan"
@@ -120,6 +121,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .groceries: String(localized: "subcategory.groceries")
         case .restaurantDinner: String(localized: "subcategory.restaurant_dinner")
         case .fastFood: String(localized: "subcategory.fast_food")
+        case .diningMiscellaneous: String(localized: "subcategory.dining_miscellaneous")
         case .electricBill: String(localized: "subcategory.electric_bill")
         case .waterUtility: String(localized: "subcategory.water_utility")
         case .internetPlan: String(localized: "subcategory.internet_plan")
@@ -141,7 +143,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
             return .housing
         case .gasFuel, .uberRideshare, .carInsurance, .carMaintenance, .busTrainPass:
             return .transport
-        case .coffeeRun, .groceries, .restaurantDinner, .fastFood:
+        case .coffeeRun, .groceries, .restaurantDinner, .fastFood, .diningMiscellaneous:
             return .food
         case .electricBill, .waterUtility, .internetPlan, .phoneBill, .gasBill:
             return .utilities
@@ -159,7 +161,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .transport:
             return [.gasFuel, .uberRideshare, .carInsurance, .carMaintenance, .busTrainPass]
         case .food:
-            return [.coffeeRun, .groceries, .restaurantDinner, .fastFood]
+            return [.groceries, .restaurantDinner, .fastFood, .coffeeRun, .diningMiscellaneous]
         case .utilities:
             return [.electricBill, .waterUtility, .internetPlan, .phoneBill, .gasBill]
         case .entertainment:

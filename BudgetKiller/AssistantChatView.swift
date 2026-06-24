@@ -288,7 +288,7 @@ private struct AssistantNLPEngine {
 
     private static let oneTimeDefaultSubcategories: Set<ExpenseSubCategory> = [
         .homeRepair, .gasFuel, .uberRideshare, .carMaintenance, .groceries, .movieNight,
-        .coffeeRun, .restaurantDinner, .fastFood, .emergencyCash, .oneOffGift,
+        .coffeeRun, .restaurantDinner, .fastFood, .diningMiscellaneous, .emergencyCash, .oneOffGift,
         .uncategorizedBlock
     ]
 
@@ -315,8 +315,9 @@ private struct AssistantNLPEngine {
         .busTrainPass: ["bus/train pass", "bus pass", "train pass", "transit pass"],
         .coffeeRun: ["coffee run", "coffee"],
         .groceries: ["groceries", "grocery"],
-        .restaurantDinner: ["restaurant dinner", "restaurant", "dinner"],
+        .restaurantDinner: ["restaurant dinner", "restaurant dining", "restaurant", "dinner"],
         .fastFood: ["fast food"],
+        .diningMiscellaneous: ["dining misc", "dining miscellaneous", "food misc", "groceries misc"],
         .electricBill: ["electric bill", "electric"],
         .waterUtility: ["water utility", "water bill", "water"],
         .internetPlan: ["internet plan", "internet"],
