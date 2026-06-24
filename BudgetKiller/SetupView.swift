@@ -1086,21 +1086,24 @@ private struct SubscriptionBlueprintCard: View {
         userSettings.hasLifetimeBasicAccess && !userSettings.isSubscribed
     }
 
+    private var activeMasterTier: SubscriptionBlueprintMasterTier {
+        if userSettings.isSubscribed {
+            return .gold
+        }
+        if isSilverTierMember {
+            return .silver
+        }
+        return .standard
+    }
+
     var body: some View {
-        Group {
-            if userSettings.isSubscribed {
-                subscriptionCardContent
-                    .liquidGlassCard(tint: .goldChampagne)
-            } else {
-                subscriptionCardContent
-                    .subscriptionBlueprintAnimatedCardChrome(isSilverActive: isSilverTierMember)
+        subscriptionCardContent
+            .subscriptionBlueprintMasterCardChrome(activeTier: activeMasterTier)
+            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: activeMasterTier)
+            .onAppear {
+                guard !userSettings.isSubscribed else { return }
+                userSettings.isTrialExpired = remainingTrialDays <= 0
             }
-        }
-        .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: isSilverTierMember)
-        .onAppear {
-            guard !userSettings.isSubscribed else { return }
-            userSettings.isTrialExpired = remainingTrialDays <= 0
-        }
     }
 
     private var subscriptionCardContent: some View {
@@ -1220,8 +1223,14 @@ private struct SubscriptionBlueprintCard: View {
     }
 }
 
+private enum SubscriptionBlueprintMasterTier: Equatable {
+    case standard
+    case silver
+    case gold
+}
+
 private extension View {
-    func subscriptionBlueprintAnimatedCardChrome(isSilverActive: Bool) -> some View {
+    func subscriptionBlueprintMasterCardChrome(activeTier: SubscriptionBlueprintMasterTier) -> some View {
         background {
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -1232,26 +1241,49 @@ private extension View {
 
                 LinearGradient(
                     colors: [
-                        Color(white: 0.92).opacity(0.7),
-                        Color(white: 0.78).opacity(0.5),
-                        Color(white: 0.88).opacity(0.6),
+                        Color(white: 0.85).opacity(0.35),
+                        Color(white: 0.65).opacity(0.35),
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-                .blendMode(.colorBurn)
-                .opacity(isSilverActive ? 1 : 0)
+                .opacity(activeTier == .silver ? 1 : 0)
+
+                LinearGradient(
+                    colors: [
+                        Color(hex: 0xFFD700).opacity(0.25),
+                        Color(hex: 0xDAA520).opacity(0.15),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .opacity(activeTier == .gold ? 1 : 0)
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: isSilverActive)
+            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: activeTier)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             Group {
-                if isSilverActive {
-                    RoundedRectangle(cornerRadius: 16)
+                switch activeTier {
+                case .silver:
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(Color(white: 0.88).opacity(0.7), lineWidth: 1.5)
-                } else {
+                case .gold:
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(
+                            LinearGradient(
+                                colors: [
+                                    Color(hex: 0xFFD700).opacity(0.85),
+                                    Color(hex: 0xDAA520).opacity(0.65),
+                                    Color(hex: 0xFFE8A3).opacity(0.80),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.5
+                        )
+                case .standard:
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(
                             LinearGradient(
@@ -1267,10 +1299,19 @@ private extension View {
                         )
                 }
             }
-            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: isSilverActive)
+            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: activeTier)
         }
         .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 6)
         .shadow(color: Color.black.opacity(0.02), radius: 3, x: 0, y: 2)
+    }
+}
+
+private extension Color {
+    init(hex: UInt32, opacity: Double = 1.0) {
+        let red = Double((hex >> 16) & 0xFF) / 255.0
+        let green = Double((hex >> 8) & 0xFF) / 255.0
+        let blue = Double(hex & 0xFF) / 255.0
+        self.init(.sRGB, red: red, green: green, blue: blue, opacity: opacity)
     }
 }
 
