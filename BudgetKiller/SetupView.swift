@@ -1326,15 +1326,15 @@ private struct SecureHandshakeCompleteOverlay: View {
                 Button(action: onReveal) {
                     Text("setup.reveal_workspace")
                         .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.primary)
+                        .fontWeight(.bold)
+                        .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(.ultraThinMaterial)
+                        .background(Color.orange)
                         .clipShape(Capsule())
                         .overlay {
                             Capsule()
-                                .stroke(Color.white.opacity(0.6), lineWidth: 1)
+                                .stroke(Color.white.opacity(0.35), lineWidth: 1)
                         }
                 }
                 .buttonStyle(.plain)
