@@ -307,19 +307,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lifetime Basic Access unlocked. Thank you for supporting ABKI!"
+            "value" : "Silver Tier unlocked. Thank you for supporting ABKI!"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acceso Básico de por vida desbloqueado. ¡Gracias por apoyar ABKI!"
+            "value" : "Acceso Silver Tier desbloqueado. ¡Gracias por apoyar ABKI!"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acesso Básico vitalício desbloqueado. Obrigado por apoiar o ABKI!"
+            "value" : "Silver Tier desbloqueado. Obrigado por apoiar o ABKI!"
           }
         }
       }
@@ -3728,19 +3728,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lifetime Member"
+            "value" : "Silver Tier Member"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Miembro de por Vida"
+            "value" : "Miembro Silver Tier"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Membro Vitalício"
+            "value" : "Membro Silver Tier"
           }
         }
       }
@@ -3751,19 +3751,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Get Lifetime Basic Access"
+            "value" : "Get Silver Tier Access"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obtener Acceso Básico de por Vida"
+            "value" : "Obtener Acceso Silver Tier"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obter Acesso Básico Vitalício"
+            "value" : "Obter Acesso Silver Tier"
           }
         }
       }
@@ -3958,19 +3958,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Business Pro Tier"
+            "value" : "Gold Tier"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nivel Pro Empresarial"
+            "value" : "Nivel Gold Tier"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nível Pro Empresarial"
+            "value" : "Nível Gold Tier"
           }
         }
       }

@@ -75,6 +75,7 @@ struct SetupView: View {
     private func preferenceCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .liquidGlassCard()
     }
     
@@ -565,13 +566,13 @@ private struct SecureAnalyticsDashboard: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             dashboardContent
                 .blur(radius: isUnlocked ? 0 : 8)
                 .allowsHitTesting(isUnlocked)
 
             if !isUnlocked {
-                Rectangle()
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .allowsHitTesting(false)
 
@@ -592,8 +593,12 @@ private struct SecureAnalyticsDashboard: View {
                 .disabled(isAuthenticating)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minHeight: isUnlocked ? 0 : lockedCardMinHeight, alignment: .topLeading)
+        .compositingGroup()
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: isUnlocked ? 0 : lockedCardMinHeight, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard()
         .accessibilityLabel("analytics.title")
         .accessibilityHint(isUnlocked ? "analytics.unlocked_hint" : "analytics.locked_hint")
@@ -647,13 +652,16 @@ private struct SecureAnalyticsDashboard: View {
 
     private var lockedPlaceholder: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("████████")
-                .font(.title3)
-                .fontWeight(.bold)
-            Text("████████████████████")
-                .font(.caption)
-            Text("████████████████")
-                .font(.caption)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.primary.opacity(0.08))
+                .frame(width: 112, height: 16)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+                .frame(maxWidth: .infinity)
+                .frame(height: 12)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+                .frame(width: 160, height: 12)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1016,6 +1024,16 @@ private struct SubscriptionBlueprintCard: View {
         !userSettings.isSubscribed && remainingTrialDays > 0
     }
 
+    private var cardTint: LiquidGlassCardTint {
+        if userSettings.isSubscribed {
+            return .goldChampagne
+        }
+        if userSettings.hasLifetimeBasicAccess {
+            return .silverMetallic
+        }
+        return .standard
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if showsActiveTrial {
@@ -1028,7 +1046,7 @@ private struct SubscriptionBlueprintCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlassCard()
+        .liquidGlassCard(tint: cardTint)
         .onAppear {
             guard !userSettings.isSubscribed else { return }
             userSettings.isTrialExpired = remainingTrialDays <= 0

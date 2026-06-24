@@ -10,13 +10,13 @@
       "internalID" : "ABKI0001",
       "localizations" : [
         {
-          "description" : "One-time lifetime access to ABKI core features.",
-          "displayName" : "Lifetime Basic Access",
+          "description" : "One-time lifetime access to ABKI Silver Tier features.",
+          "displayName" : "Silver Tier",
           "locale" : "en_US"
         }
       ],
       "productID" : "abki.basic.lifetime",
-      "referenceName" : "Lifetime Basic Access",
+      "referenceName" : "Silver Tier",
       "type" : "NonConsumable"
     }
   ],
@@ -54,14 +54,14 @@
           },
           "localizations" : [
             {
-              "description" : "Monthly Business Pro tools for ABKI, including advanced corporate previews.",
-              "displayName" : "Business Pro Tier",
+              "description" : "Monthly Gold Tier tools for ABKI, including advanced corporate previews.",
+              "displayName" : "Gold Tier",
               "locale" : "en_US"
             }
           ],
           "productID" : "abki.pro.monthly",
           "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "Business Pro Tier",
+          "referenceName" : "Gold Tier",
           "subscriptionGroupID" : "ABKI0002",
           "type" : "RecurringSubscription",
           "winbackOffers" : [

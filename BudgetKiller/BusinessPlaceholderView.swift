@@ -298,7 +298,7 @@ struct BusinessPlaceholderView: View {
                     }
                     HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
                 } label: {
-                    Text("✨ Coming Soon in Pro Tier")
+                    Text("✨ Coming Soon in Gold Tier")
                         .font(.caption)
                         .fontWeight(.bold)
                         .foregroundColor(.white)
@@ -439,7 +439,7 @@ private enum BusinessReleaseNotificationScheduler {
     static func scheduleReleaseNotification() async {
         let content = UNMutableNotificationContent()
         content.title = "ABKI for Business is Here 👑"
-        content.body = "Pro Tier V1.1 has landed! Unlock elite corporate asset intelligence, tax separation shields, custom client invoicing, and multi-user runway projections."
+        content.body = "Gold Tier V1.1 has landed! Unlock elite corporate asset intelligence, tax separation shields, custom client invoicing, and multi-user runway projections."
         content.sound = .default
 
         var releaseComponents = DateComponents()
