@@ -1364,16 +1364,16 @@ private extension View {
     ) -> some View {
         background {
             ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                subscriptionBlueprintCardShape
                     .fill(Color(.secondarySystemGroupedBackground))
 
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                subscriptionBlueprintCardShape
                     .fill(.ultraThinMaterial)
 
                 if let colorCycleStep,
                    let cycleStep = SubscriptionBlueprintColorCycleStep(rawValue: colorCycleStep) {
                     subscriptionBlueprintColorCycleLayer(for: cycleStep)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .clipShape(subscriptionBlueprintCardShape)
                         .transition(.opacity)
                 } else {
                     LinearGradient(
@@ -1397,51 +1397,159 @@ private extension View {
                     .opacity(activeTier == .gold ? 1 : 0)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(subscriptionBlueprintCardShape)
             .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: activeTier)
             .animation(.easeInOut(duration: 0.22), value: colorCycleStep)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(subscriptionBlueprintCardShape)
         .overlay {
-            Group {
-                switch activeTier {
-                case .silver:
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color(white: 0.88).opacity(0.7), lineWidth: 1.5)
-                case .gold:
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [
-                                    Color(hex: 0xFFD700).opacity(0.85),
-                                    Color(hex: 0xDAA520).opacity(0.65),
-                                    Color(hex: 0xFFE8A3).opacity(0.80),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1.5
-                        )
-                case .standard:
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(0.6),
-                                    Color.white.opacity(0.2),
-                                    Color.white.opacity(0.45),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
-                }
-            }
-            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: activeTier)
+            subscriptionBlueprintMasterCardBorder(
+                activeTier: activeTier,
+                colorCycleStep: colorCycleStep
+            )
         }
         .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 6)
         .shadow(color: Color.black.opacity(0.02), radius: 3, x: 0, y: 2)
+    }
+}
+
+private let subscriptionBlueprintCardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
+private var subscriptionBlueprintSilverFrozenBorderGradient: LinearGradient {
+    LinearGradient(
+        colors: [
+            Color(white: 0.9).opacity(0.8),
+            Color(white: 0.7).opacity(0.6),
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+}
+
+@ViewBuilder
+private func subscriptionBlueprintMasterCardBorder(
+    activeTier: SubscriptionBlueprintMasterTier,
+    colorCycleStep: Int?
+) -> some View {
+    if let colorCycleStep,
+       let cycleStep = SubscriptionBlueprintColorCycleStep(rawValue: colorCycleStep) {
+        subscriptionBlueprintColorCycleBorder(for: cycleStep)
+            .transition(.opacity)
+            .animation(.easeInOut(duration: 0.22), value: colorCycleStep)
+    } else {
+        subscriptionBlueprintSettledTierBorder(for: activeTier)
+            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: activeTier)
+    }
+}
+
+@ViewBuilder
+private func subscriptionBlueprintColorCycleBorder(for step: SubscriptionBlueprintColorCycleStep) -> some View {
+    switch step {
+    case .flowGrey:
+        subscriptionBlueprintCardShape
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color.secondary.opacity(0.70),
+                        Color.secondary.opacity(0.40),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.5
+            )
+    case .trackerGreen:
+        subscriptionBlueprintCardShape
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color.green.opacity(0.80),
+                        Color(red: 0.0, green: 0.78, blue: 0.42).opacity(0.55),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.5
+            )
+    case .deficitCoral:
+        subscriptionBlueprintCardShape
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color.red.opacity(0.75),
+                        Color(red: 1.0, green: 0.45, blue: 0.40).opacity(0.55),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.5
+            )
+    case .incomeOrange:
+        subscriptionBlueprintCardShape
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color.orange.opacity(0.85),
+                        Color.orange.opacity(0.50),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.5
+            )
+    case .vaultPurple:
+        subscriptionBlueprintCardShape
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color.purple.opacity(0.80),
+                        Color.purple.opacity(0.50),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.5
+            )
+    case .platinumSilver:
+        subscriptionBlueprintCardShape
+            .stroke(subscriptionBlueprintSilverFrozenBorderGradient, lineWidth: 1.5)
+    }
+}
+
+@ViewBuilder
+private func subscriptionBlueprintSettledTierBorder(for tier: SubscriptionBlueprintMasterTier) -> some View {
+    switch tier {
+    case .silver:
+        subscriptionBlueprintCardShape
+            .stroke(subscriptionBlueprintSilverFrozenBorderGradient, lineWidth: 1.5)
+    case .gold:
+        subscriptionBlueprintCardShape
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color(hex: 0xFFD700).opacity(0.85),
+                        Color(hex: 0xDAA520).opacity(0.65),
+                        Color(hex: 0xFFE8A3).opacity(0.80),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.5
+            )
+    case .standard:
+        subscriptionBlueprintCardShape
+            .stroke(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.6),
+                        Color.white.opacity(0.2),
+                        Color.white.opacity(0.45),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1
+            )
     }
 }
 
