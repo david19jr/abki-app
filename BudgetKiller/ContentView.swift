@@ -855,6 +855,8 @@ private struct StreamEntrySheet: View {
                     }
                 }
                 .font(.headline)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
             }
             Spacer()
             Button(action: { dismiss() }) {
@@ -1170,6 +1172,8 @@ private struct QuickAmountEditSheet: View {
             VStack(spacing: 16) {
                 Text(target.title)
                     .font(.headline)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: 8) {

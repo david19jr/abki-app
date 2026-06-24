@@ -4681,6 +4681,29 @@
         }
       }
     },
+    "subcategory.leisure_miscellaneous" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Miscellaneous"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misceláneos"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diversos"
+          }
+        }
+      }
+    },
     "subcategory.movie_night" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4710,19 +4733,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Netflix/Streaming"
+            "value" : "Streaming & Subs"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Netflix/Streaming"
+            "value" : "Streaming & Subs"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Netflix/Streaming"
+            "value" : "Streaming & Subs"
           }
         }
       }
@@ -4842,6 +4865,29 @@
         }
       }
     },
+    "subcategory.sport_court_rental" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sport Court Rental"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alquiler de Cancha"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aluguel de Quadra"
+          }
+        }
+      }
+    },
     "subcategory.spotify" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4861,6 +4907,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Spotify"
+          }
+        }
+      }
+    },
+    "subcategory.travel_flight_hotel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel Flight/Hotel"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viaje Vuelo/Hotel"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viagem Voo/Hotel"
           }
         }
       }

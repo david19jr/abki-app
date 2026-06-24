@@ -288,13 +288,14 @@ private struct AssistantNLPEngine {
 
     private static let oneTimeDefaultSubcategories: Set<ExpenseSubCategory> = [
         .homeRepair, .gasFuel, .uberRideshare, .carMaintenance, .groceries, .movieNight,
-        .coffeeRun, .restaurantDinner, .fastFood, .diningMiscellaneous, .emergencyCash, .oneOffGift,
+        .coffeeRun, .restaurantDinner, .fastFood, .diningMiscellaneous, .sportCourtRental,
+        .travelFlightHotel, .leisureMiscellaneous, .emergencyCash, .oneOffGift,
         .uncategorizedBlock
     ]
 
     private static let cadenceRequiredExpenseSubcategories: Set<ExpenseSubCategory> = [
         .rentPayout, .mortgage, .propertyTax, .carInsurance, .busTrainPass,
-        .netflixStreaming, .spotify, .gymMembership,
+        .netflixStreaming, .gymMembership,
         .electricBill, .waterUtility, .internetPlan, .phoneBill, .gasBill
     ]
 
@@ -323,10 +324,12 @@ private struct AssistantNLPEngine {
         .internetPlan: ["internet plan", "internet"],
         .phoneBill: ["phone bill", "phone"],
         .gasBill: ["gas bill", "natural gas", "natural gas bill", "heating bill"],
-        .netflixStreaming: ["netflix/streaming", "netflix", "streaming"],
-        .spotify: ["spotify"],
+        .netflixStreaming: ["netflix/streaming", "netflix", "streaming", "streaming & subs", "streaming subs", "subscriptions"],
+        .sportCourtRental: ["sport court rental", "court rental", "sports court", "sport court"],
         .gymMembership: ["gym membership", "gym"],
         .movieNight: ["movie night", "movie", "movies"],
+        .travelFlightHotel: ["travel flight/hotel", "flight/hotel", "flight", "hotel", "travel"],
+        .leisureMiscellaneous: ["leisure misc", "leisure miscellaneous", "fun misc"],
         .emergencyCash: ["emergency cash"],
         .oneOffGift: ["one-off gift", "gift"],
         .uncategorizedBlock: ["uncategorized", "misc expense"]

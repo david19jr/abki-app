@@ -97,8 +97,11 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case gasBill = "Gas Bill"
     case netflixStreaming = "Netflix/Streaming"
     case spotify = "Spotify"
+    case sportCourtRental = "Sport Court Rental"
     case gymMembership = "Gym Membership"
     case movieNight = "Movie Night"
+    case travelFlightHotel = "Travel Flight/Hotel"
+    case leisureMiscellaneous = "Leisure Miscellaneous"
     case uncategorizedBlock = "Uncategorized Block"
     case emergencyCash = "Emergency Cash"
     case oneOffGift = "One-off Gift"
@@ -129,8 +132,11 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .gasBill: String(localized: "subcategory.gas_bill")
         case .netflixStreaming: String(localized: "subcategory.netflix_streaming")
         case .spotify: String(localized: "subcategory.spotify")
+        case .sportCourtRental: String(localized: "subcategory.sport_court_rental")
         case .gymMembership: String(localized: "subcategory.gym_membership")
         case .movieNight: String(localized: "subcategory.movie_night")
+        case .travelFlightHotel: String(localized: "subcategory.travel_flight_hotel")
+        case .leisureMiscellaneous: String(localized: "subcategory.leisure_miscellaneous")
         case .uncategorizedBlock: String(localized: "subcategory.uncategorized")
         case .emergencyCash: String(localized: "subcategory.emergency_cash")
         case .oneOffGift: String(localized: "subcategory.one_off_gift")
@@ -147,7 +153,8 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
             return .food
         case .electricBill, .waterUtility, .internetPlan, .phoneBill, .gasBill:
             return .utilities
-        case .netflixStreaming, .spotify, .gymMembership, .movieNight:
+        case .netflixStreaming, .spotify, .sportCourtRental, .gymMembership, .movieNight,
+             .travelFlightHotel, .leisureMiscellaneous:
             return .entertainment
         case .uncategorizedBlock, .emergencyCash, .oneOffGift:
             return .misc
@@ -165,7 +172,10 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .utilities:
             return [.electricBill, .waterUtility, .internetPlan, .phoneBill, .gasBill]
         case .entertainment:
-            return [.netflixStreaming, .spotify, .gymMembership, .movieNight]
+            return [
+                .movieNight, .gymMembership, .netflixStreaming, .sportCourtRental,
+                .travelFlightHotel, .leisureMiscellaneous
+            ]
         case .misc:
             return [.uncategorizedBlock, .emergencyCash, .oneOffGift]
         }
@@ -179,6 +189,9 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         let options = options(for: category)
         if let match = options.first(where: { $0.rawValue == stored }) {
             return match
+        }
+        if let legacy = allCases.first(where: { $0.rawValue == stored && $0.parentCategory == category }) {
+            return legacy
         }
         return options[0]
     }
