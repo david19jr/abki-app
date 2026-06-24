@@ -1573,6 +1573,75 @@
         }
       }
     },
+    "paywall.get_silver_access" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Silver Tier Access"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obtener Acceso Silver Tier"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obter Acesso Silver Tier"
+          }
+        }
+      }
+    },
+    "paywall.trial_concluded_subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purchase Silver Tier to permanently reactivate your local ledger tracking."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra Silver Tier para reactivar permanentemente tu seguimiento local del libro mayor."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compre o Silver Tier para reativar permanentemente seu rastreamento local do livro-razão."
+          }
+        }
+      }
+    },
+    "paywall.trial_concluded_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your 30-Day Free Trial Has Concluded"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu Prueba Gratuita de 30 Días Ha Finalizado"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua Avaliação Gratuita de 30 Dias Terminou"
+          }
+        }
+      }
+    },
     "auth.boot_gate_message" : {
       "extractionState" : "manual",
       "localizations" : {

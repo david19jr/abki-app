@@ -1106,21 +1106,9 @@ private struct SubscriptionBlueprintCard: View {
     let onLifetimePurchase: () -> Void
 
     private static let dashboardGreen = Color(red: 0.0, green: 0.78, blue: 0.42)
-    private static let trialWindowDays = 30
 
     private var remainingTrialDays: Int {
-        let calendar = Calendar.current
-        let trialStart = calendar.startOfDay(for: userSettings.trialStartDate)
-        guard let trialEnd = calendar.date(
-            byAdding: .day,
-            value: Self.trialWindowDays,
-            to: trialStart
-        ) else {
-            return 0
-        }
-        let today = calendar.startOfDay(for: Date())
-        let days = calendar.dateComponents([.day], from: today, to: trialEnd).day ?? 0
-        return max(0, days)
+        userSettings.trialDaysRemaining
     }
 
     private var showsActiveTrial: Bool {
@@ -1158,7 +1146,7 @@ private struct SubscriptionBlueprintCard: View {
             .animation(.easeInOut(duration: 0.22), value: colorCycleStep)
             .onAppear {
                 guard !userSettings.isSubscribed else { return }
-                userSettings.isTrialExpired = remainingTrialDays <= 0
+                userSettings.syncTrialExpirationFlag()
             }
     }
 
@@ -1376,15 +1364,8 @@ private extension View {
                         .clipShape(subscriptionBlueprintCardShape)
                         .transition(.opacity)
                 } else {
-                    LinearGradient(
-                        colors: [
-                            Color(white: 0.85).opacity(0.35),
-                            Color(white: 0.65).opacity(0.35),
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .opacity(activeTier == .silver ? 1 : 0)
+                    subscriptionBlueprintSilverCardFaceGradient
+                        .opacity(activeTier == .silver ? 1 : 0)
 
                     LinearGradient(
                         colors: [
@@ -1415,15 +1396,105 @@ private extension View {
 
 private let subscriptionBlueprintCardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
-private var subscriptionBlueprintSilverFrozenBorderGradient: LinearGradient {
+private enum SubscriptionBlueprintNeonPalette {
+    static let hotPink = Color(red: 1.0, green: 0.08, blue: 0.58)
+    static let neonPurple = Color(red: 0.75, green: 0.0, blue: 1.0)
+    static let cyberCyan = Color(red: 0.0, green: 0.92, blue: 1.0)
+    static let proTierGold = Color(red: 0.82, green: 0.62, blue: 0.18)
+    static let electricBlue = Color(red: 0.0, green: 0.48, blue: 1.0)
+
+    static var rainbowLoopColors: [Color] {
+        [
+            hotPink,
+            neonPurple,
+            cyberCyan,
+            electricBlue,
+            proTierGold,
+            hotPink,
+        ]
+    }
+}
+
+private var subscriptionBlueprintSilverCardFaceGradient: LinearGradient {
     LinearGradient(
         colors: [
-            Color(white: 0.9).opacity(0.8),
-            Color(white: 0.7).opacity(0.6),
+            Color(white: 0.85).opacity(0.35),
+            Color(white: 0.65).opacity(0.35),
         ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
+}
+
+private var subscriptionBlueprintPermanentColorfulBorderGradient: LinearGradient {
+    LinearGradient(
+        colors: [
+            SubscriptionBlueprintNeonPalette.hotPink.opacity(0.95),
+            SubscriptionBlueprintNeonPalette.neonPurple.opacity(0.95),
+            SubscriptionBlueprintNeonPalette.cyberCyan.opacity(0.90),
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+}
+
+@ViewBuilder
+private func subscriptionBlueprintPermanentColorfulBorderStroke() -> some View {
+    subscriptionBlueprintCardShape
+        .stroke(subscriptionBlueprintPermanentColorfulBorderGradient, lineWidth: 1.5)
+        .shadow(
+            color: SubscriptionBlueprintNeonPalette.neonPurple.opacity(0.35),
+            radius: 10,
+            x: 0,
+            y: 0
+        )
+        .shadow(
+            color: SubscriptionBlueprintNeonPalette.cyberCyan.opacity(0.28),
+            radius: 8,
+            x: 0,
+            y: 4
+        )
+}
+
+private struct SubscriptionBlueprintRainbowLoopBorder: View {
+    let isLockedColorful: Bool
+
+    var body: some View {
+        Group {
+            if isLockedColorful {
+                subscriptionBlueprintPermanentColorfulBorderStroke()
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    let elapsed = timeline.date.timeIntervalSinceReferenceDate
+                    let rotation = (elapsed.truncatingRemainder(dividingBy: 2.4) / 2.4) * 360
+
+                    subscriptionBlueprintCardShape
+                        .stroke(
+                            AngularGradient(
+                                colors: SubscriptionBlueprintNeonPalette.rainbowLoopColors,
+                                center: .center,
+                                startAngle: .degrees(rotation),
+                                endAngle: .degrees(rotation + 360)
+                            ),
+                            lineWidth: 1.5
+                        )
+                        .shadow(
+                            color: SubscriptionBlueprintNeonPalette.neonPurple.opacity(0.35),
+                            radius: 10,
+                            x: 0,
+                            y: 0
+                        )
+                        .shadow(
+                            color: SubscriptionBlueprintNeonPalette.cyberCyan.opacity(0.28),
+                            radius: 8,
+                            x: 0,
+                            y: 4
+                        )
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
 }
 
 @ViewBuilder
@@ -1433,7 +1504,7 @@ private func subscriptionBlueprintMasterCardBorder(
 ) -> some View {
     if let colorCycleStep,
        let cycleStep = SubscriptionBlueprintColorCycleStep(rawValue: colorCycleStep) {
-        subscriptionBlueprintColorCycleBorder(for: cycleStep)
+        SubscriptionBlueprintRainbowLoopBorder(isLockedColorful: cycleStep == .platinumSilver)
             .transition(.opacity)
             .animation(.easeInOut(duration: 0.22), value: colorCycleStep)
     } else {
@@ -1443,85 +1514,10 @@ private func subscriptionBlueprintMasterCardBorder(
 }
 
 @ViewBuilder
-private func subscriptionBlueprintColorCycleBorder(for step: SubscriptionBlueprintColorCycleStep) -> some View {
-    switch step {
-    case .flowGrey:
-        subscriptionBlueprintCardShape
-            .stroke(
-                LinearGradient(
-                    colors: [
-                        Color.secondary.opacity(0.70),
-                        Color.secondary.opacity(0.40),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1.5
-            )
-    case .trackerGreen:
-        subscriptionBlueprintCardShape
-            .stroke(
-                LinearGradient(
-                    colors: [
-                        Color.green.opacity(0.80),
-                        Color(red: 0.0, green: 0.78, blue: 0.42).opacity(0.55),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1.5
-            )
-    case .deficitCoral:
-        subscriptionBlueprintCardShape
-            .stroke(
-                LinearGradient(
-                    colors: [
-                        Color.red.opacity(0.75),
-                        Color(red: 1.0, green: 0.45, blue: 0.40).opacity(0.55),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1.5
-            )
-    case .incomeOrange:
-        subscriptionBlueprintCardShape
-            .stroke(
-                LinearGradient(
-                    colors: [
-                        Color.orange.opacity(0.85),
-                        Color.orange.opacity(0.50),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1.5
-            )
-    case .vaultPurple:
-        subscriptionBlueprintCardShape
-            .stroke(
-                LinearGradient(
-                    colors: [
-                        Color.purple.opacity(0.80),
-                        Color.purple.opacity(0.50),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1.5
-            )
-    case .platinumSilver:
-        subscriptionBlueprintCardShape
-            .stroke(subscriptionBlueprintSilverFrozenBorderGradient, lineWidth: 1.5)
-    }
-}
-
-@ViewBuilder
 private func subscriptionBlueprintSettledTierBorder(for tier: SubscriptionBlueprintMasterTier) -> some View {
     switch tier {
     case .silver:
-        subscriptionBlueprintCardShape
-            .stroke(subscriptionBlueprintSilverFrozenBorderGradient, lineWidth: 1.5)
+        subscriptionBlueprintPermanentColorfulBorderStroke()
     case .gold:
         subscriptionBlueprintCardShape
             .stroke(
@@ -1567,14 +1563,7 @@ private func subscriptionBlueprintColorCycleLayer(for step: SubscriptionBlueprin
     case .vaultPurple:
         Color.purple.opacity(0.25)
     case .platinumSilver:
-        LinearGradient(
-            colors: [
-                Color(white: 0.85).opacity(0.35),
-                Color(white: 0.65).opacity(0.35),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        subscriptionBlueprintSilverCardFaceGradient
     }
 }
 

@@ -34,11 +34,14 @@ struct ContentView: View {
         didAttemptBootstrap = true
 
         if let existing = userSettingsList.first {
+            existing.syncTrialExpirationFlag()
+            try? modelContext.save()
             activeSettings = existing
             return
         }
 
         let settings = UserProfileSettings()
+        settings.syncTrialExpirationFlag()
         modelContext.insert(settings)
         saveContext()
         activeSettings = settings
@@ -64,6 +67,7 @@ private struct QuickAmountEditTarget: Identifiable {
 
 private struct ContentRoot: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var userSettings: UserProfileSettings
 
     @Query(sort: \RevenueStream.grossAmount, order: .reverse) private var revenueStreams: [RevenueStream]
@@ -157,6 +161,10 @@ private struct ContentRoot: View {
         }
     }
 
+    private var shouldShowTrialExpirationPaywall: Bool {
+        !userSettings.isSilverUser && userSettings.hasExceededTrialWindow
+    }
+
     var body: some View {
         Group {
             if userSettings.isBiometricBootEnabled && !isBootAuthenticated {
@@ -165,14 +173,32 @@ private struct ContentRoot: View {
                     onAuthenticate: { authenticateForBoot() }
                 )
             } else {
-                mainNavigationContent
+                ZStack {
+                    mainNavigationContent
+                        .allowsHitTesting(!shouldShowTrialExpirationPaywall)
+
+                    if shouldShowTrialExpirationPaywall {
+                        TrialExpirationPaywallOverlay(
+                            userSettings: userSettings,
+                            onPurchaseSilver: handlePaywallSilverPurchase
+                        )
+                        .transition(.opacity)
+                        .zIndex(10)
+                    }
+                }
             }
         }
         .preferredColorScheme(resolvedPreferredColorScheme)
         .onAppear {
+            refreshTrialExpirationState()
             evaluateBootAuthenticationIfNeeded()
             applyDefaultLaunchScreenIfNeeded()
             userSettings.attachOrphanStreams(revenues: revenueStreams, expenses: expenseStreams)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                refreshTrialExpirationState()
+            }
         }
         .onChange(of: userSettings.isBiometricBootEnabled) { _, isEnabled in
             if !isEnabled {
@@ -188,6 +214,19 @@ private struct ContentRoot: View {
         guard !didApplyDefaultLaunchScreen else { return }
         didApplyDefaultLaunchScreen = true
         selectedMode = userSettings.resolvedDefaultLaunchScreen == .chat ? .vault : .home
+    }
+
+    private func refreshTrialExpirationState() {
+        userSettings.syncTrialExpirationFlag()
+        try? modelContext.save()
+    }
+
+    private func handlePaywallSilverPurchase() {
+        HapticFeedbackEngine.triggerImpact(.medium, enabled: userSettings.isHapticFeedbackEnabled)
+        userSettings.hasLifetimeBasicAccess = true
+        userSettings.syncTrialExpirationFlag()
+        try? modelContext.save()
+        selectedMode = .setup
     }
 
     private var mainNavigationContent: some View {
@@ -1236,6 +1275,96 @@ private struct QuickAmountEditSheet: View {
         guard let amount = parsedAmount else { return }
         onSave(amount)
         dismiss()
+    }
+}
+
+// MARK: - Trial Expiration Paywall
+
+private struct TrialExpirationPaywallOverlay: View {
+    @Bindable var userSettings: UserProfileSettings
+    let onPurchaseSilver: () -> Void
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.clear)
+                .background(.ultraThinMaterial)
+                .ignoresSafeArea()
+
+            VStack(spacing: 22) {
+                Image(systemName: "lock.circle.fill")
+                    .font(.system(size: 44))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.purple, .orange],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+
+                Text("paywall.trial_concluded_title")
+                    .font(.title3)
+                    .fontWeight(.bold)
+                    .multilineTextAlignment(.center)
+                    .foregroundColor(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("paywall.trial_concluded_subtitle")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button(action: onPurchaseSilver) {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "infinity.circle.fill")
+                            .foregroundColor(.purple)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("paywall.get_silver_access")
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
+                                .foregroundColor(.primary)
+                                .multilineTextAlignment(.leading)
+
+                            Text("setup.lifetime_unlock_subtitle")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        HStack(spacing: 6) {
+                            Text("setup.silver_tier_price")
+                                .font(.footnote)
+                                .fontWeight(.bold)
+                                .foregroundColor(.secondary)
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.secondary)
+                        }
+                        .multilineTextAlignment(.trailing)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.tertiarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.purple.opacity(0.25), lineWidth: 1)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .liquidGlassCard()
+            .padding(.horizontal, 28)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityAddTraits(.isModal)
     }
 }
 

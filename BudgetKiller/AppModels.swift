@@ -447,6 +447,37 @@ final class UserProfileSettings {
         welcomeMessageStatus == "visible"
     }
 
+    static let trialWindowDays = 30
+
+    /// Silver Tier lifetime access — maps to product `isSilverUser` gate checks.
+    var isSilverUser: Bool {
+        hasLifetimeBasicAccess
+    }
+
+    var trialDaysRemaining: Int {
+        let calendar = Calendar.current
+        let trialStart = calendar.startOfDay(for: trialStartDate)
+        guard let trialEnd = calendar.date(
+            byAdding: .day,
+            value: Self.trialWindowDays,
+            to: trialStart
+        ) else {
+            return 0
+        }
+        let today = calendar.startOfDay(for: Date())
+        let days = calendar.dateComponents([.day], from: today, to: trialEnd).day ?? 0
+        return max(0, days)
+    }
+
+    /// True when the 30-day trial has elapsed and the user lacks Silver or Gold access.
+    var hasExceededTrialWindow: Bool {
+        !isSilverUser && !isSubscribed && trialDaysRemaining <= 0
+    }
+
+    func syncTrialExpirationFlag() {
+        isTrialExpired = hasExceededTrialWindow
+    }
+
     /// Links orphan financial streams to this profile for CloudKit relationship integrity.
     func attachOrphanStreams(revenues: [RevenueStream], expenses: [ExpenseStream]) {
         for stream in revenues where stream.ownerProfile == nil {
