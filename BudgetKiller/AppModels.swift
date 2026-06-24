@@ -93,6 +93,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case waterUtility = "Water Utility"
     case internetPlan = "Internet Plan"
     case phoneBill = "Phone Bill"
+    case gasBill = "Gas Bill"
     case netflixStreaming = "Netflix/Streaming"
     case spotify = "Spotify"
     case gymMembership = "Gym Membership"
@@ -123,6 +124,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .waterUtility: String(localized: "subcategory.water_utility")
         case .internetPlan: String(localized: "subcategory.internet_plan")
         case .phoneBill: String(localized: "subcategory.phone_bill")
+        case .gasBill: String(localized: "subcategory.gas_bill")
         case .netflixStreaming: String(localized: "subcategory.netflix_streaming")
         case .spotify: String(localized: "subcategory.spotify")
         case .gymMembership: String(localized: "subcategory.gym_membership")
@@ -141,7 +143,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
             return .transport
         case .coffeeRun, .groceries, .restaurantDinner, .fastFood:
             return .food
-        case .electricBill, .waterUtility, .internetPlan, .phoneBill:
+        case .electricBill, .waterUtility, .internetPlan, .phoneBill, .gasBill:
             return .utilities
         case .netflixStreaming, .spotify, .gymMembership, .movieNight:
             return .entertainment
@@ -159,7 +161,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .food:
             return [.coffeeRun, .groceries, .restaurantDinner, .fastFood]
         case .utilities:
-            return [.electricBill, .waterUtility, .internetPlan, .phoneBill]
+            return [.electricBill, .waterUtility, .internetPlan, .phoneBill, .gasBill]
         case .entertainment:
             return [.netflixStreaming, .spotify, .gymMembership, .movieNight]
         case .misc:

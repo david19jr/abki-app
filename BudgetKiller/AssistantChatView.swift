@@ -295,7 +295,7 @@ private struct AssistantNLPEngine {
     private static let cadenceRequiredExpenseSubcategories: Set<ExpenseSubCategory> = [
         .rentPayout, .mortgage, .propertyTax, .carInsurance, .busTrainPass,
         .netflixStreaming, .spotify, .gymMembership,
-        .electricBill, .waterUtility, .internetPlan, .phoneBill
+        .electricBill, .waterUtility, .internetPlan, .phoneBill, .gasBill
     ]
 
     private static let subCategoryAliases: [ExpenseSubCategory: [String]] = [
@@ -321,6 +321,7 @@ private struct AssistantNLPEngine {
         .waterUtility: ["water utility", "water bill", "water"],
         .internetPlan: ["internet plan", "internet"],
         .phoneBill: ["phone bill", "phone"],
+        .gasBill: ["gas bill", "natural gas", "natural gas bill", "heating bill"],
         .netflixStreaming: ["netflix/streaming", "netflix", "streaming"],
         .spotify: ["spotify"],
         .gymMembership: ["gym membership", "gym"],

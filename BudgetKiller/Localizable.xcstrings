@@ -4319,7 +4319,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bus/Train Pass"
+            "value" : "Bus/Metro/Train Pass"
           }
         },
         "es-419" : {
@@ -4470,6 +4470,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fast Food"
+          }
+        }
+      }
+    },
+    "subcategory.gas_bill" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gas Bill"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Factura de Gas"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conta de Gás"
           }
         }
       }
