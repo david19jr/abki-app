@@ -4365,19 +4365,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vehicle Maintenance"
+            "value" : "Car Maintenance"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mantenimiento Vehicular"
+            "value" : "Mantenimiento del Auto"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manutenção Veicular"
+            "value" : "Manutenção do Carro"
           }
         }
       }
