@@ -79,6 +79,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case homeRepair = "Home Repair"
     case mortgage = "Mortgage"
     case propertyTax = "Property Tax"
+    case miscellaneous = "Miscellaneous"
     case gasFuel = "Gas Fuel"
     case uberRideshare = "Uber/Rideshare"
     case carInsurance = "Car Insurance"
@@ -108,6 +109,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .homeRepair: String(localized: "subcategory.home_repair")
         case .mortgage: String(localized: "subcategory.mortgage")
         case .propertyTax: String(localized: "subcategory.property_tax")
+        case .miscellaneous: String(localized: "subcategory.miscellaneous")
         case .gasFuel: String(localized: "subcategory.gas_fuel")
         case .uberRideshare: String(localized: "subcategory.uber_rideshare")
         case .carInsurance: String(localized: "subcategory.car_insurance")
@@ -133,7 +135,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
 
     var parentCategory: ExpenseCategory {
         switch self {
-        case .rentPayout, .homeRepair, .mortgage, .propertyTax:
+        case .rentPayout, .homeRepair, .mortgage, .propertyTax, .miscellaneous:
             return .housing
         case .gasFuel, .uberRideshare, .carInsurance, .carMaintenance, .busTrainPass:
             return .transport
@@ -151,7 +153,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     static func options(for category: ExpenseCategory) -> [ExpenseSubCategory] {
         switch category {
         case .housing:
-            return [.rentPayout, .homeRepair, .mortgage, .propertyTax]
+            return [.rentPayout, .homeRepair, .mortgage, .propertyTax, .miscellaneous]
         case .transport:
             return [.gasFuel, .uberRideshare, .carInsurance, .carMaintenance, .busTrainPass]
         case .food:
