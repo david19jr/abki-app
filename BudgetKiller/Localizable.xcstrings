@@ -3768,6 +3768,52 @@
         }
       }
     },
+    "setup.reveal_workspace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reveal My New Workspace"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revelar Mi Nuevo Espacio"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revelar Meu Novo Espaço"
+          }
+        }
+      }
+    },
+    "setup.secure_handshake_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secure Handshake Complete"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protocolo Seguro Completado"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protocolo Seguro Concluído"
+          }
+        }
+      }
+    },
     "setup.silver_tier_toast" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -14,6 +14,8 @@ struct SetupView: View {
     @State private var authAlertMessage: String = ""
     @State private var showClassyToast: Bool = false
     @State private var classyToastMessage: String = ""
+    @State private var showSecureHandshakeSheet: Bool = false
+    @State private var subscriptionColorCycleStep: Int? = nil
     @State private var isCashStatusUnlocked: Bool = false
     @State private var isEvaluatingBiometrics: Bool = false
     @State private var cashStatusSnapshot: CashStatusSnapshot?
@@ -92,8 +94,17 @@ struct SetupView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(1)
             }
+
+            if showSecureHandshakeSheet {
+                SecureHandshakeCompleteOverlay {
+                    beginSilverTierRevealCeremony()
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .zIndex(2)
+            }
         }
         .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: showClassyToast)
+        .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: showSecureHandshakeSheet)
         .alert(isPresented: $showingAuthAlert) {
             Alert(title: Text("alert.system_title"), message: Text(authAlertMessage), dismissButton: .default(Text("alert.dismiss")))
         }
@@ -139,11 +150,12 @@ struct SetupView: View {
             
             // MARK: - 2. SUBSCRIPTION BLUEPRINT
             Section(header: Text("setup.subscription")) {
-                SubscriptionBlueprintCard(userSettings: userSettings) {
-                    withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
-                        userSettings.hasLifetimeBasicAccess = true
-                    }
-                    presentClassyPurchaseToast(String(localized: "setup.silver_tier_toast"))
+                SubscriptionBlueprintCard(
+                    userSettings: userSettings,
+                    colorCycleStep: subscriptionColorCycleStep,
+                    isCeremonyPending: showSecureHandshakeSheet && subscriptionColorCycleStep == nil
+                ) {
+                    handleSilverTierPurchaseSuccess()
                 }
             }
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
@@ -396,6 +408,37 @@ struct SetupView: View {
             withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
                 showClassyToast = false
             }
+        }
+    }
+
+    /// Simulates a successful StoreKit lifetime purchase token and opens the verification sheet.
+    private func handleSilverTierPurchaseSuccess() {
+        userSettings.hasLifetimeBasicAccess = true
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
+            showSecureHandshakeSheet = true
+        }
+    }
+
+    private func beginSilverTierRevealCeremony() {
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
+            showSecureHandshakeSheet = false
+        }
+
+        let stepInterval = 0.25
+        for step in 0..<6 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + stepInterval * Double(step)) {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    subscriptionColorCycleStep = step
+                }
+            }
+        }
+
+        let completionDelay = stepInterval * 6 + 0.35
+        DispatchQueue.main.asyncAfter(deadline: .now() + completionDelay) {
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
+                subscriptionColorCycleStep = nil
+            }
+            presentClassyPurchaseToast(String(localized: "setup.silver_tier_toast"))
         }
     }
     
@@ -1058,6 +1101,8 @@ private struct SecureAnalyticsDashboard: View {
 
 private struct SubscriptionBlueprintCard: View {
     @Bindable var userSettings: UserProfileSettings
+    let colorCycleStep: Int?
+    let isCeremonyPending: Bool
     let onLifetimePurchase: () -> Void
 
     private static let dashboardGreen = Color(red: 0.0, green: 0.78, blue: 0.42)
@@ -1096,10 +1141,21 @@ private struct SubscriptionBlueprintCard: View {
         return .standard
     }
 
+    private var displayedMasterTier: SubscriptionBlueprintMasterTier {
+        if colorCycleStep != nil || isCeremonyPending {
+            return .standard
+        }
+        return activeMasterTier
+    }
+
     var body: some View {
         subscriptionCardContent
-            .subscriptionBlueprintMasterCardChrome(activeTier: activeMasterTier)
-            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: activeMasterTier)
+            .subscriptionBlueprintMasterCardChrome(
+                activeTier: displayedMasterTier,
+                colorCycleStep: colorCycleStep
+            )
+            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: displayedMasterTier)
+            .animation(.easeInOut(duration: 0.22), value: colorCycleStep)
             .onAppear {
                 guard !userSettings.isSubscribed else { return }
                 userSettings.isTrialExpired = remainingTrialDays <= 0
@@ -1229,8 +1285,73 @@ private enum SubscriptionBlueprintMasterTier: Equatable {
     case gold
 }
 
+private enum SubscriptionBlueprintColorCycleStep: Int, CaseIterable {
+    case flowGrey = 0
+    case trackerGreen
+    case deficitCoral
+    case incomeOrange
+    case vaultPurple
+    case platinumSilver
+}
+
+private struct SecureHandshakeCompleteOverlay: View {
+    let onReveal: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.28)
+                .ignoresSafeArea()
+                .onTapGesture { }
+
+            VStack(spacing: 18) {
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.system(size: 36))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [Color.green, Color(red: 0.0, green: 0.78, blue: 0.42)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+
+                Text("setup.secure_handshake_title")
+                    .font(.title3)
+                    .fontWeight(.bold)
+                    .multilineTextAlignment(.center)
+                    .foregroundColor(.primary)
+
+                Button(action: onReveal) {
+                    Text("setup.reveal_workspace")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(.ultraThinMaterial)
+                        .clipShape(Capsule())
+                        .overlay {
+                            Capsule()
+                                .stroke(Color.white.opacity(0.6), lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity)
+            .liquidGlassCard()
+            .padding(.horizontal, 24)
+            .padding(.bottom, 28)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
 private extension View {
-    func subscriptionBlueprintMasterCardChrome(activeTier: SubscriptionBlueprintMasterTier) -> some View {
+    func subscriptionBlueprintMasterCardChrome(
+        activeTier: SubscriptionBlueprintMasterTier,
+        colorCycleStep: Int? = nil
+    ) -> some View {
         background {
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -1239,28 +1360,36 @@ private extension View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(.ultraThinMaterial)
 
-                LinearGradient(
-                    colors: [
-                        Color(white: 0.85).opacity(0.35),
-                        Color(white: 0.65).opacity(0.35),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .opacity(activeTier == .silver ? 1 : 0)
+                if let colorCycleStep,
+                   let cycleStep = SubscriptionBlueprintColorCycleStep(rawValue: colorCycleStep) {
+                    subscriptionBlueprintColorCycleLayer(for: cycleStep)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .transition(.opacity)
+                } else {
+                    LinearGradient(
+                        colors: [
+                            Color(white: 0.85).opacity(0.35),
+                            Color(white: 0.65).opacity(0.35),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    .opacity(activeTier == .silver ? 1 : 0)
 
-                LinearGradient(
-                    colors: [
-                        Color(hex: 0xFFD700).opacity(0.25),
-                        Color(hex: 0xDAA520).opacity(0.15),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .opacity(activeTier == .gold ? 1 : 0)
+                    LinearGradient(
+                        colors: [
+                            Color(hex: 0xFFD700).opacity(0.25),
+                            Color(hex: 0xDAA520).opacity(0.15),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    .opacity(activeTier == .gold ? 1 : 0)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: activeTier)
+            .animation(.easeInOut(duration: 0.22), value: colorCycleStep)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
@@ -1303,6 +1432,31 @@ private extension View {
         }
         .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 6)
         .shadow(color: Color.black.opacity(0.02), radius: 3, x: 0, y: 2)
+    }
+}
+
+@ViewBuilder
+private func subscriptionBlueprintColorCycleLayer(for step: SubscriptionBlueprintColorCycleStep) -> some View {
+    switch step {
+    case .flowGrey:
+        Color.secondary.opacity(0.20)
+    case .trackerGreen:
+        Color.green.opacity(0.25)
+    case .deficitCoral:
+        Color.red.opacity(0.20)
+    case .incomeOrange:
+        Color.orange.opacity(0.25)
+    case .vaultPurple:
+        Color.purple.opacity(0.25)
+    case .platinumSilver:
+        LinearGradient(
+            colors: [
+                Color(white: 0.85).opacity(0.35),
+                Color(white: 0.65).opacity(0.35),
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 }
 
