@@ -1024,17 +1024,31 @@ private struct SubscriptionBlueprintCard: View {
         !userSettings.isSubscribed && remainingTrialDays > 0
     }
 
+    private var isSilverTierMember: Bool {
+        userSettings.hasLifetimeBasicAccess && !userSettings.isSubscribed
+    }
+
     private var cardTint: LiquidGlassCardTint {
-        if userSettings.isSubscribed {
-            return .goldChampagne
-        }
-        if userSettings.hasLifetimeBasicAccess {
-            return .silverMetallic
-        }
-        return .standard
+        userSettings.isSubscribed ? .goldChampagne : .standard
     }
 
     var body: some View {
+        Group {
+            if isSilverTierMember {
+                subscriptionCardContent
+                    .subscriptionBlueprintSilverGlassCard()
+            } else {
+                subscriptionCardContent
+                    .liquidGlassCard(tint: cardTint)
+            }
+        }
+        .onAppear {
+            guard !userSettings.isSubscribed else { return }
+            userSettings.isTrialExpired = remainingTrialDays <= 0
+        }
+    }
+
+    private var subscriptionCardContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             if showsActiveTrial {
                 trialActiveBanner
@@ -1046,11 +1060,7 @@ private struct SubscriptionBlueprintCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlassCard(tint: cardTint)
-        .onAppear {
-            guard !userSettings.isSubscribed else { return }
-            userSettings.isTrialExpired = remainingTrialDays <= 0
-        }
+        .foregroundStyle(.primary)
     }
 
     private var trialActiveBanner: some View {
@@ -1115,6 +1125,7 @@ private struct SubscriptionBlueprintCard: View {
 
                 Spacer(minLength: 8)
             }
+            .accessibilityElement(children: .combine)
         } else {
             Button(action: onLifetimePurchase) {
                 HStack(alignment: .center, spacing: 10) {
@@ -1143,6 +1154,35 @@ private struct SubscriptionBlueprintCard: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+private extension View {
+    func subscriptionBlueprintSilverGlassCard() -> some View {
+        background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        }
+        .background {
+            LinearGradient(
+                colors: [
+                    Color(white: 0.95).opacity(0.4),
+                    Color(white: 0.75).opacity(0.25),
+                    Color(white: 0.85).opacity(0.35),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color(white: 0.85).opacity(0.6), lineWidth: 1)
+        }
+        .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 6)
+        .shadow(color: Color.black.opacity(0.02), radius: 3, x: 0, y: 2)
     }
 }
 
