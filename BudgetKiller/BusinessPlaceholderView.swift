@@ -427,7 +427,7 @@ private enum BusinessReleaseNotificationScheduler {
         let center = UNUserNotificationCenter.current()
 
         do {
-            let granted = try await center.requestAuthorization(options: [.alert, .sound])
+            let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
             guard granted else { return false }
             await scheduleReleaseNotification()
             return true
@@ -438,31 +438,27 @@ private enum BusinessReleaseNotificationScheduler {
 
     static func scheduleReleaseNotification() async {
         let content = UNMutableNotificationContent()
-        content.title = "ABKI for Business is Here 👑"
-        content.body = "Gold Tier V1.1 has landed! Unlock elite corporate asset intelligence, tax separation shields, custom client invoicing, and multi-user runway projections."
+        content.title = "ABKI Pro Tier is Live! 🔮"
+        content.body = "Your advanced business tracking tools and upgraded AI features are officially waiting for you. Let's do this!"
         content.sound = .default
 
-        var releaseComponents = DateComponents()
-        releaseComponents.year = 2026
-        releaseComponents.month = 9
-        releaseComponents.day = 1
-        releaseComponents.hour = 10
-        releaseComponents.minute = 0
-
-        let trigger = UNCalendarNotificationTrigger(dateMatching: releaseComponents, repeats: false)
+        // Placeholder local notification stub — fires 24 hours after opt-in.
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 60 * 60 * 24, repeats: false)
         let request = UNNotificationRequest(
             identifier: notificationIdentifier,
             content: content,
             trigger: trigger
         )
 
-        try? await UNUserNotificationCenter.current().add(request)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [notificationIdentifier])
+        try? await center.add(request)
     }
 
     static func cancelReleaseNotification() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(
-            withIdentifiers: [notificationIdentifier]
-        )
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [notificationIdentifier])
+        center.removeDeliveredNotifications(withIdentifiers: [notificationIdentifier])
     }
 }
 
