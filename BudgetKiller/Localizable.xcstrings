@@ -3745,6 +3745,29 @@
         }
       }
     },
+    "setup.silver_tier_receipt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$2.99 Paid • Lifetime Ownership"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$2.99 Pagado • Propiedad de por Vida"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$2,99 Pago • Propriedade Vitalícia"
+          }
+        }
+      }
+    },
     "setup.lifetime_unlock" : {
       "extractionState" : "manual",
       "localizations" : {

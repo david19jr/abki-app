@@ -112,7 +112,9 @@ struct SetupView: View {
             // MARK: - 2. SUBSCRIPTION BLUEPRINT
             Section(header: Text("setup.subscription")) {
                 SubscriptionBlueprintCard(userSettings: userSettings) {
-                    userSettings.hasLifetimeBasicAccess = true
+                    withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
+                        userSettings.hasLifetimeBasicAccess = true
+                    }
                     authAlertMessage = String(localized: "alert.lifetime_welcome")
                     showingAuthAlert = true
                 }
@@ -1028,20 +1030,17 @@ private struct SubscriptionBlueprintCard: View {
         userSettings.hasLifetimeBasicAccess && !userSettings.isSubscribed
     }
 
-    private var cardTint: LiquidGlassCardTint {
-        userSettings.isSubscribed ? .goldChampagne : .standard
-    }
-
     var body: some View {
         Group {
-            if isSilverTierMember {
+            if userSettings.isSubscribed {
                 subscriptionCardContent
-                    .subscriptionBlueprintSilverGlassCard()
+                    .liquidGlassCard(tint: .goldChampagne)
             } else {
                 subscriptionCardContent
-                    .liquidGlassCard(tint: cardTint)
+                    .subscriptionBlueprintAnimatedCardChrome(isSilverActive: isSilverTierMember)
             }
         }
+        .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: isSilverTierMember)
         .onAppear {
             guard !userSettings.isSubscribed else { return }
             userSettings.isTrialExpired = remainingTrialDays <= 0
@@ -1114,7 +1113,7 @@ private struct SubscriptionBlueprintCard: View {
     @ViewBuilder
     private var lifetimeAccessRow: some View {
         if userSettings.hasLifetimeBasicAccess {
-            HStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "checkmark.seal.fill")
                     .foregroundColor(Self.dashboardGreen)
 
@@ -1124,8 +1123,16 @@ private struct SubscriptionBlueprintCard: View {
                     .foregroundColor(.primary)
 
                 Spacer(minLength: 8)
+
+                Text("setup.silver_tier_receipt")
+                    .font(.caption2)
+                    .fontWeight(.medium)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
+            .transition(.opacity.combined(with: .move(edge: .trailing)))
         } else {
             Button(action: onLifetimePurchase) {
                 HStack(alignment: .center, spacing: 10) {
@@ -1158,28 +1165,53 @@ private struct SubscriptionBlueprintCard: View {
 }
 
 private extension View {
-    func subscriptionBlueprintSilverGlassCard() -> some View {
+    func subscriptionBlueprintAnimatedCardChrome(isSilverActive: Bool) -> some View {
         background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-        }
-        .background {
-            LinearGradient(
-                colors: [
-                    Color(white: 0.95).opacity(0.4),
-                    Color(white: 0.75).opacity(0.25),
-                    Color(white: 0.85).opacity(0.35),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(.ultraThinMaterial)
+
+                LinearGradient(
+                    colors: [
+                        Color(white: 0.92).opacity(0.7),
+                        Color(white: 0.78).opacity(0.5),
+                        Color(white: 0.88).opacity(0.6),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .blendMode(.colorBurn)
+                .opacity(isSilverActive ? 1 : 0)
+            }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: isSilverActive)
         }
-        .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(Color(white: 0.85).opacity(0.6), lineWidth: 1)
+            Group {
+                if isSilverActive {
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(Color(white: 0.88).opacity(0.7), lineWidth: 1.5)
+                } else {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.6),
+                                    Color.white.opacity(0.2),
+                                    Color.white.opacity(0.45),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
+                }
+            }
+            .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: isSilverActive)
         }
         .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 6)
         .shadow(color: Color.black.opacity(0.02), radius: 3, x: 0, y: 2)
