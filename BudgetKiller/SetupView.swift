@@ -99,7 +99,7 @@ struct SetupView: View {
                 SecureHandshakeCompleteOverlay {
                     beginSilverTierRevealCeremony()
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
                 .zIndex(2)
             }
         }
@@ -1299,11 +1299,13 @@ private struct SecureHandshakeCompleteOverlay: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.28)
+            Rectangle()
+                .fill(.clear)
+                .background(.ultraThinMaterial.opacity(0.45))
                 .ignoresSafeArea()
                 .onTapGesture { }
 
-            VStack(spacing: 18) {
+            VStack(spacing: 20) {
                 Image(systemName: "checkmark.shield.fill")
                     .font(.system(size: 36))
                     .foregroundStyle(
@@ -1319,6 +1321,7 @@ private struct SecureHandshakeCompleteOverlay: View {
                     .fontWeight(.bold)
                     .multilineTextAlignment(.center)
                     .foregroundColor(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Button(action: onReveal) {
                     Text("setup.reveal_workspace")
@@ -1336,13 +1339,12 @@ private struct SecureHandshakeCompleteOverlay: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(22)
+            .padding(24)
             .frame(maxWidth: .infinity)
             .liquidGlassCard()
-            .padding(.horizontal, 24)
-            .padding(.bottom, 28)
-            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.horizontal, 28)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityAddTraits(.isModal)
     }
 }

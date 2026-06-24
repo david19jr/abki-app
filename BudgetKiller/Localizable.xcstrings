@@ -3774,19 +3774,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reveal My New Workspace"
+            "value" : "Let's do this!"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revelar Mi Nuevo Espacio"
+            "value" : "¡Vamos!"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revelar Meu Novo Espaço"
+            "value" : "Vamos nessa!"
           }
         }
       }
@@ -3797,19 +3797,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Secure Handshake Complete"
+            "value" : "You're set and ready to kill it! 🚀"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Protocolo Seguro Completado"
+            "value" : "¡Estás listo para arrasar! 🚀"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Protocolo Seguro Concluído"
+            "value" : "Tudo pronto para arrasar! 🚀"
           }
         }
       }
