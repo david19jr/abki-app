@@ -3843,19 +3843,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Get Silver Tier Access"
+            "value" : "Silver Tier Access"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obtener Acceso Silver Tier"
+            "value" : "Acceso Silver Tier"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obter Acesso Silver Tier"
+            "value" : "Acesso Silver Tier"
           }
         }
       }
@@ -3866,19 +3866,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "One-time purchase • Break free from subscriptions"
+            "value" : "One-Time purchase - no subscription"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compra única • Libérate de las suscripciones"
+            "value" : "Compra única - sin suscripción"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compra única • Livre-se das assinaturas"
+            "value" : "Compra única - sem assinatura"
           }
         }
       }
@@ -4044,25 +4044,48 @@
         }
       }
     },
+    "setup.silver_tier_price" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$2.99"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$2.99"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "$2,99"
+          }
+        }
+      }
+    },
     "setup.pro_tier_title" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gold Tier"
+            "value" : "Gold Tier Access"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nivel Gold Tier"
+            "value" : "Acceso Gold Tier"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nível Gold Tier"
+            "value" : "Acesso Gold Tier"
           }
         }
       }

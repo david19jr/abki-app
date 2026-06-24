@@ -1269,9 +1269,17 @@ private struct SubscriptionBlueprintCard: View {
 
                     Spacer(minLength: 8)
 
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.secondary)
+                    HStack(spacing: 6) {
+                        Text("setup.silver_tier_price")
+                            .font(.footnote)
+                            .fontWeight(.bold)
+                            .foregroundColor(.secondary)
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+                    }
+                    .multilineTextAlignment(.trailing)
                 }
             }
             .buttonStyle(.plain)
