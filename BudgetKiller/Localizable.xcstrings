@@ -4825,19 +4825,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uber/Rideshare"
+            "value" : "Uber/Taxi"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uber/Transporte"
+            "value" : "Uber/Taxi"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uber/Transporte"
+            "value" : "Uber/Taxi"
           }
         }
       }
