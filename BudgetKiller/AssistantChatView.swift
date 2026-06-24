@@ -313,18 +313,24 @@ private struct AssistantNLPEngine {
             "auto repair", "auto repairs", "car fix", "mechanic", "tires", "tyres",
             "oil change", "brake repair", "auto shop"
         ],
-        .busTrainPass: ["bus/train pass", "bus pass", "train pass", "transit pass"],
+        .busTrainPass: [
+            "bus/metro/train", "bus/metro/train pass", "bus/train pass", "bus pass",
+            "metro pass", "train pass", "transit pass", "metro"
+        ],
         .coffeeRun: ["coffee run", "coffee"],
         .groceries: ["groceries", "grocery"],
-        .restaurantDinner: ["restaurant dinner", "restaurant dining", "restaurant", "dinner"],
+        .restaurantDinner: ["restaurant dinner", "restaurant dining", "restaurant", "dining", "dinner"],
         .fastFood: ["fast food"],
         .diningMiscellaneous: ["dining misc", "dining miscellaneous", "food misc", "groceries misc"],
         .electricBill: ["electric bill", "electric"],
         .waterUtility: ["water utility", "water bill", "water"],
         .internetPlan: ["internet plan", "internet"],
         .phoneBill: ["phone bill", "phone"],
-        .gasBill: ["gas bill", "natural gas", "natural gas bill", "heating bill"],
-        .netflixStreaming: ["netflix/streaming", "netflix", "streaming", "streaming & subs", "streaming subs", "subscriptions"],
+        .gasBill: ["gas bill", "gas utility", "natural gas", "natural gas bill", "heating bill"],
+        .netflixStreaming: [
+            "netflix/streaming", "netflix", "streaming", "streaming & subs", "streaming subs",
+            "subscriptions", "subs"
+        ],
         .sportCourtRental: ["sport court rental", "court rental", "sports court", "sport court"],
         .gymMembership: ["gym membership", "gym"],
         .movieNight: ["movie night", "movie", "movies"],
@@ -1754,6 +1760,37 @@ private struct AssistantNLPEngine {
             return (nil, updated)
 
         case .unrecognized:
+            if let amount = entry.amount ?? extractAmount(from: entry.originalSourcePhrase.lowercased()) {
+                let lockedTimeline = parseTimelineProjection(from: entry.originalSourcePhrase)
+                let isUpdatePhrase = isModificationIntent(normalizeSpokenQuery(entry.originalSourcePhrase))
+                let parsedCadence = parseCadence(from: entry.originalSourcePhrase.lowercased())
+                let startDate = resolveTransactionStartDate(
+                    from: entry.originalSourcePhrase,
+                    messageTimeline: lockedTimeline
+                )
+                switch customMiscFallbackResult(
+                    amount: amount,
+                    segment: entry.originalSourcePhrase,
+                    parsedCadence: parsedCadence,
+                    messageTimeline: lockedTimeline,
+                    isUpdatePhrase: isUpdatePhrase,
+                    expenseStreams: expenseStreams,
+                    revenueStreams: revenueStreams,
+                    startDate: startDate
+                ) {
+                case .commit(let action):
+                    return (finalizeExpenseCommitAction(action, originalPhrase: entry.originalSourcePhrase), nil)
+                case .needsCadence(let partial, let label):
+                    var updated = normalizedEntry
+                    updated.partial = partial
+                    updated.labelHint = label
+                    updated.amount = amount
+                    updated.missingKind = .cadence
+                    return (nil, updated)
+                case .needsAmount, .needsRevenueSource, .needsExpenseSubcategory, .unrecognized:
+                    break
+                }
+            }
             var updated = normalizedEntry
             updated.missingKind = .unrecognized
             return (nil, updated)
@@ -2171,7 +2208,61 @@ private struct AssistantNLPEngine {
             )
         }
 
-        return .unrecognized
+        return customMiscFallbackResult(
+            amount: amount,
+            segment: segment,
+            parsedCadence: parsedCadence,
+            messageTimeline: messageTimeline,
+            isUpdatePhrase: isUpdatePhrase,
+            expenseStreams: expenseStreams,
+            revenueStreams: revenueStreams,
+            startDate: startDate
+        )
+    }
+
+    private static func customMiscFallbackResult(
+        amount: Double,
+        segment: String,
+        parsedCadence: CadenceInfo,
+        messageTimeline: TimelineProjection?,
+        isUpdatePhrase: Bool,
+        expenseStreams: [ExpenseStream],
+        revenueStreams: [RevenueStream],
+        startDate: Date
+    ) -> SegmentParseResult {
+        let subcategory = ExpenseSubCategory.customMisc
+        let effectiveCadence = resolveTimelineAwareCadence(
+            subcategory: subcategory,
+            source: nil,
+            parsed: parsedCadence,
+            lockedTimeline: messageTimeline,
+            isUpdatePhrase: isUpdatePhrase,
+            expenseStreams: expenseStreams,
+            revenueStreams: revenueStreams
+        )
+        if requiresExpenseCadencePrompt(
+            subcategory: subcategory,
+            text: segment.lowercased(),
+            cadenceInfo: effectiveCadence,
+            lockedTimeline: messageTimeline,
+            isUpdatePhrase: isUpdatePhrase
+        ) {
+            return .needsCadence(
+                partial: .expense(amount: amount, subcategory: subcategory, sourcePhrase: segment),
+                label: subcategory.localizedTitle
+            )
+        }
+        return .commit(finalizeExpenseCommitAction(
+            .expense(
+                amount: amount,
+                subcategory: subcategory,
+                cadence: effectiveCadence.cadence,
+                frequency: effectiveCadence.frequency,
+                startDate: startDate,
+                sourcePhrase: segment
+            ),
+            originalPhrase: segment
+        ))
     }
 
     // MARK: - Enum Matching
