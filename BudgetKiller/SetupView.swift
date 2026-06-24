@@ -12,6 +12,8 @@ struct SetupView: View {
     // Local presentation alerts
     @State private var showingAuthAlert: Bool = false
     @State private var authAlertMessage: String = ""
+    @State private var showClassyToast: Bool = false
+    @State private var classyToastMessage: String = ""
     @State private var isCashStatusUnlocked: Bool = false
     @State private var isEvaluatingBiometrics: Bool = false
     @State private var cashStatusSnapshot: CashStatusSnapshot?
@@ -80,6 +82,32 @@ struct SetupView: View {
     }
     
     var body: some View {
+        ZStack(alignment: .top) {
+            setupList
+
+            if showClassyToast {
+                classyTopToast
+                    .padding(.top, 8)
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(1)
+            }
+        }
+        .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: showClassyToast)
+        .alert(isPresented: $showingAuthAlert) {
+            Alert(title: Text("alert.system_title"), message: Text(authAlertMessage), dismissButton: .default(Text("alert.dismiss")))
+        }
+        .alert("alert.language_title", isPresented: $showingLanguageAlert) {
+            Button("alert.open_settings") {
+                openSystemLanguageSettings()
+            }
+            Button("alert.cancel", role: .cancel) { }
+        } message: {
+            Text("alert.language_message")
+        }
+    }
+
+    private var setupList: some View {
         List {
             // MARK: - 1. USER PROFILE & ACCOUNT BLOCK
             Section(header: Text("setup.profile_auth")) {
@@ -115,8 +143,7 @@ struct SetupView: View {
                     withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
                         userSettings.hasLifetimeBasicAccess = true
                     }
-                    authAlertMessage = String(localized: "alert.lifetime_welcome")
-                    showingAuthAlert = true
+                    presentClassyPurchaseToast(String(localized: "setup.silver_tier_toast"))
                 }
             }
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
@@ -330,16 +357,45 @@ struct SetupView: View {
         .onChange(of: userSettings.selectedCurrencyCode) { _, _ in
             HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
         }
-        .alert(isPresented: $showingAuthAlert) {
-            Alert(title: Text("alert.system_title"), message: Text(authAlertMessage), dismissButton: .default(Text("alert.dismiss")))
+    }
+
+    private var classyTopToast: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.body.weight(.semibold))
+                .foregroundColor(Color(red: 0.0, green: 0.78, blue: 0.42))
+
+            Text(classyToastMessage)
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundColor(.primary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .alert("alert.language_title", isPresented: $showingLanguageAlert) {
-            Button("alert.open_settings") {
-                openSystemLanguageSettings()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial)
+        .clipShape(Capsule())
+        .overlay {
+            Capsule()
+                .stroke(Color.white.opacity(0.6), lineWidth: 1)
+        }
+        .shadow(color: Color.black.opacity(0.08), radius: 12, x: 0, y: 6)
+        .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    private func presentClassyPurchaseToast(_ message: String) {
+        classyToastMessage = message
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
+            showClassyToast = true
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0)) {
+                showClassyToast = false
             }
-            Button("alert.cancel", role: .cancel) { }
-        } message: {
-            Text("alert.language_message")
         }
     }
     

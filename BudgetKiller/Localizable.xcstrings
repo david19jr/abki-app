@@ -3768,6 +3768,29 @@
         }
       }
     },
+    "setup.silver_tier_toast" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silver Tier Unlocked • Thank you for supporting ABKI"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silver Tier Desbloqueado • Gracias por apoyar ABKI"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silver Tier Desbloqueado • Obrigado por apoiar o ABKI"
+          }
+        }
+      }
+    },
     "setup.lifetime_unlock" : {
       "extractionState" : "manual",
       "localizations" : {
