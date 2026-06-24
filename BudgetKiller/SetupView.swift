@@ -159,6 +159,9 @@ struct SetupView: View {
                     onSavingsChange: { refreshSecureAnalyticsIfUnlocked() }
                 )
             }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
             .onDisappear {
                 isCashStatusUnlocked = false
                 cashStatusSnapshot = nil
@@ -528,10 +531,7 @@ private struct SecureAnalyticsDashboard: View {
     @State private var cashStatusChartMode: CashStatusChartMode = .cashAllocation
 
     private let statusCapsuleWidth: CGFloat = 130
-    private let analyticsCardCornerRadius: CGFloat = 16
-    private var analyticsCardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: analyticsCardCornerRadius, style: .continuous)
-    }
+    private let lockedCardMinHeight: CGFloat = 132
 
     private var expenseChartSlices: [ExpenseCategoryChartSlice] {
         categoryTotals.map { total in
@@ -566,29 +566,13 @@ private struct SecureAnalyticsDashboard: View {
 
     var body: some View {
         ZStack {
-            VStack(alignment: .leading, spacing: 8) {
-                if isUnlocked, let snapshot {
-                    cashStatusSection(snapshot: snapshot)
-
-                    Divider().padding(.vertical, 4)
-
-                    savingsSliderSection
-
-                    Divider().padding(.vertical, 4)
-
-                    expenseBreakdownSection
-                } else {
-                    lockedPlaceholder
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .blur(radius: isUnlocked ? 0 : 8)
+            dashboardContent
+                .blur(radius: isUnlocked ? 0 : 8)
+                .allowsHitTesting(isUnlocked)
 
             if !isUnlocked {
-                analyticsCardShape
+                Rectangle()
                     .fill(.ultraThinMaterial)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
 
                 Button(action: onTapAuthenticate) {
@@ -601,14 +585,16 @@ private struct SecureAnalyticsDashboard: View {
                             .multilineTextAlignment(.center)
                     }
                     .foregroundColor(.primary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
                 }
                 .buttonStyle(.plain)
                 .disabled(isAuthenticating)
             }
         }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(analyticsCardShape)
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: isUnlocked ? 0 : lockedCardMinHeight, alignment: .topLeading)
+        .liquidGlassCard()
         .accessibilityLabel("analytics.title")
         .accessibilityHint(isUnlocked ? "analytics.unlocked_hint" : "analytics.locked_hint")
         .sheet(isPresented: $showingBudgetTargetsSheet) {
@@ -640,6 +626,25 @@ private struct SecureAnalyticsDashboard: View {
         }
     }
 
+    @ViewBuilder
+    private var dashboardContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isUnlocked, let snapshot {
+                cashStatusSection(snapshot: snapshot)
+
+                Divider().padding(.vertical, 4)
+
+                savingsSliderSection
+
+                Divider().padding(.vertical, 4)
+
+                expenseBreakdownSection
+            } else {
+                lockedPlaceholder
+            }
+        }
+    }
+
     private var lockedPlaceholder: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("████████")
@@ -650,6 +655,7 @@ private struct SecureAnalyticsDashboard: View {
             Text("████████████████")
                 .font(.caption)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -1056,11 +1062,24 @@ private struct SubscriptionBlueprintCard: View {
 
             Spacer(minLength: 8)
 
-            Text("setup.pro_tier_price")
-                .font(.footnote)
-                .fontWeight(.bold)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.trailing)
+            HStack(spacing: 6) {
+                Text("setup.pro_tier_price")
+                    .font(.footnote)
+                    .fontWeight(.bold)
+                    .foregroundColor(.secondary)
+
+                Text("setup.pro_tier_coming_soon")
+                    .font(.caption2)
+                    .fontWeight(.medium)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background {
+                        Capsule()
+                            .fill(Color.secondary.opacity(0.12))
+                    }
+            }
+            .multilineTextAlignment(.trailing)
         }
     }
 
@@ -1080,15 +1099,22 @@ private struct SubscriptionBlueprintCard: View {
             }
         } else {
             Button(action: onLifetimePurchase) {
-                HStack(spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
                     Image(systemName: "infinity.circle.fill")
                         .foregroundColor(.purple)
 
-                    Text("setup.lifetime_unlock")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.primary)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("setup.lifetime_unlock")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+                            .multilineTextAlignment(.leading)
+
+                        Text("setup.lifetime_unlock_subtitle")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     Spacer(minLength: 8)
 
