@@ -4405,6 +4405,52 @@
         }
       }
     },
+    "subcategory.custom_misc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizado"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizado"
+          }
+        }
+      }
+    },
+    "subcategory.donation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donation"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donación"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doação"
+          }
+        }
+      }
+    },
     "subcategory.dining_miscellaneous" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4756,7 +4802,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "One-off Gift"
+            "value" : "One-off Gifts"
           }
         },
         "es-419" : {
@@ -4963,7 +5009,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uncategorized Block"
+            "value" : "Uncategorized Expense"
           }
         },
         "es-419" : {

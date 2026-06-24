@@ -289,8 +289,8 @@ private struct AssistantNLPEngine {
     private static let oneTimeDefaultSubcategories: Set<ExpenseSubCategory> = [
         .homeRepair, .gasFuel, .uberRideshare, .carMaintenance, .groceries, .movieNight,
         .coffeeRun, .restaurantDinner, .fastFood, .diningMiscellaneous, .sportCourtRental,
-        .travelFlightHotel, .leisureMiscellaneous, .emergencyCash, .oneOffGift,
-        .uncategorizedBlock
+        .travelFlightHotel, .leisureMiscellaneous, .emergencyCash, .oneOffGift, .donation,
+        .customMisc, .uncategorizedBlock
     ]
 
     private static let cadenceRequiredExpenseSubcategories: Set<ExpenseSubCategory> = [
@@ -331,8 +331,10 @@ private struct AssistantNLPEngine {
         .travelFlightHotel: ["travel flight/hotel", "flight/hotel", "flight", "hotel", "travel"],
         .leisureMiscellaneous: ["leisure misc", "leisure miscellaneous", "fun misc"],
         .emergencyCash: ["emergency cash"],
-        .oneOffGift: ["one-off gift", "gift"],
-        .uncategorizedBlock: ["uncategorized", "misc expense"]
+        .oneOffGift: ["one-off gift", "one-off gifts", "one off gift", "one off gifts", "gift"],
+        .donation: ["donation", "donate", "charity", "charitable"],
+        .customMisc: ["custom", "custom expense", "custom misc"],
+        .uncategorizedBlock: ["uncategorized", "uncategorized expense", "misc expense"]
     ]
 
     private static let revenueSourceAliases: [RevenueSourceType: [String]] = [
@@ -1717,7 +1719,7 @@ private struct AssistantNLPEngine {
             revenueStreams: revenueStreams
         ) {
         case .commit(let action):
-            return (action, nil)
+            return (finalizeExpenseCommitAction(action, originalPhrase: entry.originalSourcePhrase), nil)
 
         case .needsCadence(let partial, let label):
             var updated = normalizedEntry
@@ -1939,13 +1941,16 @@ private struct AssistantNLPEngine {
                     result.warnings.append("Entry still missing expense subcategory.")
                     return result
                 }
-                let action = AssistantCommitAction.expense(
-                    amount: amount,
-                    subcategory: subcategory,
-                    cadence: cadenceInfo.cadence,
-                    frequency: cadenceInfo.frequency,
-                    startDate: resolveTransactionStartDate(from: sourcePhrase),
-                    sourcePhrase: sourcePhrase
+                let action = finalizeExpenseCommitAction(
+                    .expense(
+                        amount: amount,
+                        subcategory: subcategory,
+                        cadence: cadenceInfo.cadence,
+                        frequency: cadenceInfo.frequency,
+                        startDate: resolveTransactionStartDate(from: sourcePhrase),
+                        sourcePhrase: sourcePhrase
+                    ),
+                    originalPhrase: sourcePhrase
                 )
                 result.commits = [action]
                 result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
@@ -1995,13 +2000,16 @@ private struct AssistantNLPEngine {
 
         case .awaitingExpenseSubcategory(let category, let amount, let cadence, let frequency, let sourcePhrase):
             let subcategory = matchSubCategory(in: lower) ?? category.defaultSubCategory
-            let action = AssistantCommitAction.expense(
-                amount: amount,
-                subcategory: subcategory,
-                cadence: cadence,
-                frequency: frequency,
-                startDate: resolveTransactionStartDate(from: sourcePhrase),
-                sourcePhrase: sourcePhrase
+            let action = finalizeExpenseCommitAction(
+                .expense(
+                    amount: amount,
+                    subcategory: subcategory,
+                    cadence: cadence,
+                    frequency: frequency,
+                    startDate: resolveTransactionStartDate(from: sourcePhrase),
+                    sourcePhrase: sourcePhrase
+                ),
+                originalPhrase: sourcePhrase
             )
             result.commits = [action]
             result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
@@ -2141,13 +2149,16 @@ private struct AssistantNLPEngine {
                     label: subcategory.localizedTitle
                 )
             }
-            return .commit(.expense(
-                amount: amount,
-                subcategory: subcategory,
-                cadence: effectiveCadence.cadence,
-                frequency: effectiveCadence.frequency,
-                startDate: startDate,
-                sourcePhrase: segment
+            return .commit(finalizeExpenseCommitAction(
+                .expense(
+                    amount: amount,
+                    subcategory: subcategory,
+                    cadence: effectiveCadence.cadence,
+                    frequency: effectiveCadence.frequency,
+                    startDate: startDate,
+                    sourcePhrase: segment
+                ),
+                originalPhrase: segment
             ))
         }
 
@@ -2178,6 +2189,42 @@ private struct AssistantNLPEngine {
             }
         }
         return bestMatch
+    }
+
+    /// Preserves the user's full spoken phrase in `aiSourcePhrase` when logging Custom misc expenses.
+    static func aiSourcePhrase(
+        for subcategory: ExpenseSubCategory,
+        segmentPhrase: String,
+        originalPhrase: String? = nil
+    ) -> String {
+        let segment = segmentPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard subcategory == .customMisc else { return segment }
+
+        let original = (originalPhrase ?? segment).trimmingCharacters(in: .whitespacesAndNewlines)
+        return original.isEmpty ? segment : original
+    }
+
+    static func finalizeExpenseCommitAction(
+        _ action: AssistantCommitAction,
+        originalPhrase: String? = nil
+    ) -> AssistantCommitAction {
+        switch action {
+        case .expense(let amount, let subcategory, let cadence, let frequency, let startDate, let sourcePhrase):
+            return .expense(
+                amount: amount,
+                subcategory: subcategory,
+                cadence: cadence,
+                frequency: frequency,
+                startDate: startDate,
+                sourcePhrase: aiSourcePhrase(
+                    for: subcategory,
+                    segmentPhrase: sourcePhrase,
+                    originalPhrase: originalPhrase
+                )
+            )
+        case .revenue:
+            return action
+        }
     }
 
     static func matchRevenueSource(in text: String) -> RevenueSourceType? {
@@ -4587,6 +4634,11 @@ struct AssistantChatView: View {
     private func commit(_ action: AssistantCommitAction) {
         switch action {
         case .expense(let amount, let subcategory, let cadence, let frequency, let startDate, let sourcePhrase):
+            let notePhrase = AssistantNLPEngine.aiSourcePhrase(
+                for: subcategory,
+                segmentPhrase: sourcePhrase,
+                originalPhrase: pendingOriginPhrase ?? sourcePhrase
+            )
             let expense = ExpenseStream(
                 mainCategory: subcategory.parentCategory,
                 subCategory: subcategory.rawValue,
@@ -4596,7 +4648,7 @@ struct AssistantChatView: View {
                 startDate: startDate,
                 endDate: nil,
                 isAIGenerated: true,
-                aiSourcePhrase: sourcePhrase
+                aiSourcePhrase: notePhrase
             )
             userSettings.attachExpenseStream(expense)
             modelContext.insert(expense)
@@ -4833,6 +4885,11 @@ enum ABKIIntentBridge {
     ) {
         switch action {
         case .expense(let amount, let subcategory, let cadence, let frequency, let startDate, let sourcePhrase):
+            let notePhrase = AssistantNLPEngine.aiSourcePhrase(
+                for: subcategory,
+                segmentPhrase: sourcePhrase,
+                originalPhrase: sourcePhrase
+            )
             let expense = ExpenseStream(
                 mainCategory: subcategory.parentCategory,
                 subCategory: subcategory.rawValue,
@@ -4842,7 +4899,7 @@ enum ABKIIntentBridge {
                 startDate: startDate,
                 endDate: nil,
                 isAIGenerated: true,
-                aiSourcePhrase: sourcePhrase
+                aiSourcePhrase: notePhrase
             )
             settings.attachExpenseStream(expense)
             context.insert(expense)

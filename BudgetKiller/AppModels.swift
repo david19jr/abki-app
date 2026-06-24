@@ -105,6 +105,8 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case uncategorizedBlock = "Uncategorized Block"
     case emergencyCash = "Emergency Cash"
     case oneOffGift = "One-off Gift"
+    case donation = "Donation"
+    case customMisc = "Custom"
 
     var id: Self { self }
 
@@ -140,6 +142,8 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .uncategorizedBlock: String(localized: "subcategory.uncategorized")
         case .emergencyCash: String(localized: "subcategory.emergency_cash")
         case .oneOffGift: String(localized: "subcategory.one_off_gift")
+        case .donation: String(localized: "subcategory.donation")
+        case .customMisc: String(localized: "subcategory.custom_misc")
         }
     }
 
@@ -156,7 +160,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .netflixStreaming, .spotify, .sportCourtRental, .gymMembership, .movieNight,
              .travelFlightHotel, .leisureMiscellaneous:
             return .entertainment
-        case .uncategorizedBlock, .emergencyCash, .oneOffGift:
+        case .uncategorizedBlock, .emergencyCash, .oneOffGift, .donation, .customMisc:
             return .misc
         }
     }
@@ -177,7 +181,7 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
                 .travelFlightHotel, .leisureMiscellaneous
             ]
         case .misc:
-            return [.uncategorizedBlock, .emergencyCash, .oneOffGift]
+            return [.emergencyCash, .uncategorizedBlock, .oneOffGift, .donation, .customMisc]
         }
     }
 
