@@ -21,6 +21,34 @@
                ReferencedContainer = "container:BudgetKiller.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "357528D22FE3D64400A40954"
+               BuildableName = "BudgetKillerTests.xctest"
+               BlueprintName = "BudgetKillerTests"
+               ReferencedContainer = "container:BudgetKiller.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "357528DC2FE3D64400A40954"
+               BuildableName = "BudgetKillerUITests.xctest"
+               BlueprintName = "BudgetKillerUITests"
+               ReferencedContainer = "container:BudgetKiller.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -75,7 +103,7 @@
          </BuildableReference>
       </BuildableProductRunnable>
       <StoreKitConfigurationFileReference
-         identifier = "Products.storekit">
+         identifier = "../Products.storekit">
       </StoreKitConfigurationFileReference>
    </LaunchAction>
    <ProfileAction
