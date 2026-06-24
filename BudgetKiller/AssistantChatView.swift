@@ -303,8 +303,9 @@ private struct AssistantNLPEngine {
         .homeRepair: ["home repair", "home fix", "house repair"],
         .mortgage: ["mortgage"],
         .propertyTax: ["property tax"],
+        .miscellaneous: ["miscellaneous", "misc", "housing misc", "housing miscellaneous"],
         .gasFuel: ["gas fuel", "gas", "fuel", "pump"],
-        .uberRideshare: ["uber", "rideshare", "lyft", "uber/rideshare"],
+        .uberRideshare: ["uber", "taxi", "rideshare", "lyft", "uber/rideshare", "uber/taxi"],
         .carInsurance: ["car insurance", "insurance", "auto insurance"],
         .carMaintenance: [
             "vehicle maintenance", "car maintenance", "car repair", "car repairs",
