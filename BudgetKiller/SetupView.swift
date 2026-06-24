@@ -989,10 +989,30 @@ private struct SubscriptionBlueprintCard: View {
     let onLifetimePurchase: () -> Void
 
     private static let dashboardGreen = Color(red: 0.0, green: 0.78, blue: 0.42)
+    private static let trialWindowDays = 30
+
+    private var remainingTrialDays: Int {
+        let calendar = Calendar.current
+        let trialStart = calendar.startOfDay(for: userSettings.trialStartDate)
+        guard let trialEnd = calendar.date(
+            byAdding: .day,
+            value: Self.trialWindowDays,
+            to: trialStart
+        ) else {
+            return 0
+        }
+        let today = calendar.startOfDay(for: Date())
+        let days = calendar.dateComponents([.day], from: today, to: trialEnd).day ?? 0
+        return max(0, days)
+    }
+
+    private var showsActiveTrial: Bool {
+        !userSettings.isSubscribed && remainingTrialDays > 0
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if userSettings.isProTrialWindowActive {
+            if showsActiveTrial {
                 trialActiveBanner
             }
 
@@ -1004,7 +1024,8 @@ private struct SubscriptionBlueprintCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard()
         .onAppear {
-            userSettings.syncTrialExpirationState()
+            guard !userSettings.isSubscribed else { return }
+            userSettings.isTrialExpired = remainingTrialDays <= 0
         }
     }
 
@@ -1015,14 +1036,10 @@ private struct SubscriptionBlueprintCard: View {
                 .fontWeight(.bold)
                 .foregroundColor(Self.dashboardGreen)
 
-            Text(
-                String(
-                    localized: "setup.trial_days_remaining \(userSettings.remainingProTrialDays)"
-                )
-            )
-            .font(.caption)
-            .foregroundColor(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            Text("setup.trial_days_remaining \(remainingTrialDays)")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
