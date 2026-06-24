@@ -24,6 +24,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		ABKISTORE0012FE3D65000A40954 /* Products.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = Products.storekit; sourceTree = "<group>"; };
 		357528C42FE3D64300A40954 /* BudgetKiller.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BudgetKiller.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		357528D32FE3D64400A40954 /* BudgetKillerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BudgetKillerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		357528DD2FE3D64400A40954 /* BudgetKillerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BudgetKillerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -75,6 +76,7 @@
 		357528BB2FE3D64300A40954 = {
 			isa = PBXGroup;
 			children = (
+				ABKISTORE0012FE3D65000A40954 /* Products.storekit */,
 				357528C62FE3D64300A40954 /* BudgetKiller */,
 				357528D62FE3D64400A40954 /* BudgetKillerTests */,
 				357528E02FE3D64400A40954 /* BudgetKillerUITests */,

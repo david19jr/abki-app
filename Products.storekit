@@ -1,0 +1,78 @@
+{
+  "identifier" : "ABKI_STOREKIT",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "ABKI0001",
+      "localizations" : [
+        {
+          "description" : "One-time lifetime access to ABKI core features.",
+          "displayName" : "Lifetime Basic Access",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "abki.basic.lifetime",
+      "referenceName" : "Lifetime Basic Access",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "ABKI0002",
+      "localizations" : [
+
+      ],
+      "name" : "ABKI Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "8.32",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "ABKI0003",
+          "introductoryOffer" : {
+            "displayPrice" : "0",
+            "internalID" : "ABKI0004",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "freeTrial",
+            "subscriptionPeriod" : "P1M"
+          },
+          "localizations" : [
+            {
+              "description" : "Monthly Business Pro tools for ABKI, including advanced corporate previews.",
+              "displayName" : "Business Pro Tier",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "abki.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Business Pro Tier",
+          "subscriptionGroupID" : "ABKI0002",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}
