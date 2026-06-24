@@ -108,47 +108,17 @@ struct SetupView: View {
                 }
             }
             
-            // MARK: - 2. PREMIUM TRIAL SUBSCRIPTION STATE ENGINE
+            // MARK: - 2. SUBSCRIPTION BLUEPRINT
             Section(header: Text("setup.subscription")) {
-                HStack {
-                    Image(systemName: "creditcard.and.123")
-                        .foregroundColor(.purple)
-                    Text("setup.premium_monthly")
-                    Spacer()
-                    Text("setup.premium_price")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                        .fontWeight(.bold)
-                }
-                
-                HStack {
-                    Image(systemName: "timer")
-                        .foregroundColor(userSettings.isTrialExpired ? .red : .green)
-                    Text("setup.account_status")
-                    Spacer()
-                    Text(userSettings.isSubscribed
-                        ? String(localized: "setup.active_subscriber")
-                        : (userSettings.isTrialExpired
-                            ? String(localized: "setup.trial_expired")
-                            : String(localized: "setup.trial_mode")))
-                        .font(.footnote)
-                        .fontWeight(.semibold)
-                        .foregroundColor(userSettings.isSubscribed || !userSettings.isTrialExpired ? .green : .red)
-                }
-                
-                if !userSettings.isSubscribed {
-                    Button(action: {
-                        userSettings.isSubscribed = true
-                        authAlertMessage = String(localized: "alert.premium_welcome")
-                        showingAuthAlert = true
-                    }) {
-                        Text(userSettings.isTrialExpired ? "setup.unlock_premium" : "setup.activate_premium")
-                            .font(.footnote)
-                            .fontWeight(.bold)
-                            .foregroundColor(.purple)
-                    }
+                SubscriptionBlueprintCard(userSettings: userSettings) {
+                    userSettings.hasLifetimeBasicAccess = true
+                    authAlertMessage = String(localized: "alert.lifetime_welcome")
+                    showingAuthAlert = true
                 }
             }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
             
             // MARK: - 3. MANDATORY SECURITY PROTOCOLS
             Section(header: Text("setup.security")) {
@@ -1011,6 +981,107 @@ private struct SecureAnalyticsDashboard: View {
         formatter.currencySymbol = userSettings.selectedCurrencySymbol
         return formatter.string(from: NSNumber(value: value))
             ?? "\(userSettings.selectedCurrencySymbol)\(String(format: "%.2f", value))"
+    }
+}
+
+private struct SubscriptionBlueprintCard: View {
+    @Bindable var userSettings: UserProfileSettings
+    let onLifetimePurchase: () -> Void
+
+    private static let dashboardGreen = Color(red: 0.0, green: 0.78, blue: 0.42)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if userSettings.isProTrialWindowActive {
+                trialActiveBanner
+            }
+
+            proTierForecastRow
+
+            lifetimeAccessRow
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlassCard()
+        .onAppear {
+            userSettings.syncTrialExpirationState()
+        }
+    }
+
+    private var trialActiveBanner: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("setup.trial_active_title")
+                .font(.subheadline)
+                .fontWeight(.bold)
+                .foregroundColor(Self.dashboardGreen)
+
+            Text(
+                String(
+                    localized: "setup.trial_days_remaining \(userSettings.remainingProTrialDays)"
+                )
+            )
+            .font(.caption)
+            .foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var proTierForecastRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "crown.fill")
+                .foregroundColor(.purple)
+
+            Text("setup.pro_tier_title")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundColor(.primary)
+
+            Spacer(minLength: 8)
+
+            Text("setup.pro_tier_price")
+                .font(.footnote)
+                .fontWeight(.bold)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    @ViewBuilder
+    private var lifetimeAccessRow: some View {
+        if userSettings.hasLifetimeBasicAccess {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.seal.fill")
+                    .foregroundColor(Self.dashboardGreen)
+
+                Text("setup.lifetime_member")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+
+                Spacer(minLength: 8)
+            }
+        } else {
+            Button(action: onLifetimePurchase) {
+                HStack(spacing: 10) {
+                    Image(systemName: "infinity.circle.fill")
+                        .foregroundColor(.purple)
+
+                    Text("setup.lifetime_unlock")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.primary)
+                        .multilineTextAlignment(.leading)
+
+                    Spacer(minLength: 8)
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 

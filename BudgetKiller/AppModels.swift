@@ -369,6 +369,8 @@ final class UserProfileSettings {
     var monthlyBudgetGoal: Double = 0.0
     var isSubscribed: Bool = false
     var isTrialExpired: Bool = false
+    var trialStartDate: Date = Date()
+    var hasLifetimeBasicAccess: Bool = false
     var isBiometricBootEnabled: Bool = false
     var monthlySavingsGoalPercentage: Double = 0.10
     var darkModePreference: String = DarkModePreference.system.rawValue
@@ -398,6 +400,8 @@ final class UserProfileSettings {
         monthlyBudgetGoal: Double = 0.0,
         isSubscribed: Bool = false,
         isTrialExpired: Bool = false,
+        trialStartDate: Date = Date(),
+        hasLifetimeBasicAccess: Bool = false,
         isBiometricBootEnabled: Bool = false,
         monthlySavingsGoalPercentage: Double = 0.10,
         darkModePreference: String = DarkModePreference.system.rawValue,
@@ -417,6 +421,8 @@ final class UserProfileSettings {
         self.monthlyBudgetGoal = monthlyBudgetGoal
         self.isSubscribed = isSubscribed
         self.isTrialExpired = isTrialExpired
+        self.trialStartDate = trialStartDate
+        self.hasLifetimeBasicAccess = hasLifetimeBasicAccess
         self.isBiometricBootEnabled = isBiometricBootEnabled
         self.monthlySavingsGoalPercentage = monthlySavingsGoalPercentage
         self.darkModePreference = darkModePreference
@@ -439,6 +445,33 @@ final class UserProfileSettings {
 
     var isWelcomeMessageVisible: Bool {
         welcomeMessageStatus == "visible"
+    }
+
+    static let proTrialWindowDays = 30
+
+    /// True while the user is inside the configured 30-day Pro introductory trial window.
+    var isProTrialWindowActive: Bool {
+        guard !isSubscribed else { return false }
+        return remainingProTrialDays > 0
+    }
+
+    var remainingProTrialDays: Int {
+        let calendar = Calendar.current
+        let trialStart = calendar.startOfDay(for: trialStartDate)
+        guard let trialEnd = calendar.date(
+            byAdding: .day,
+            value: Self.proTrialWindowDays,
+            to: trialStart
+        ) else {
+            return 0
+        }
+        let today = calendar.startOfDay(for: Date())
+        let days = calendar.dateComponents([.day], from: today, to: trialEnd).day ?? 0
+        return max(0, days)
+    }
+
+    func syncTrialExpirationState() {
+        isTrialExpired = !isSubscribed && remainingProTrialDays <= 0
     }
 
     /// Links orphan financial streams to this profile for CloudKit relationship integrity.

@@ -324,6 +324,29 @@
         }
       }
     },
+    "alert.lifetime_welcome" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lifetime Basic Access unlocked. Thank you for supporting ABKI!"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceso Básico de por vida desbloqueado. ¡Gracias por apoyar ABKI!"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acesso Básico vitalício desbloqueado. Obrigado por apoiar o ABKI!"
+          }
+        }
+      }
+    },
     "alert.premium_welcome" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3779,30 +3802,145 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acesso Premium Mensal"
+            "value" : "Acesso Premium Mensual"
           }
         }
       }
     },
-    "setup.premium_price" : {
+    "setup.pro_tier_price" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "$2.00 / mo"
+            "value" : "$8.32 / mo"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "$2.00 / mes"
+            "value" : "$8.32 / mes"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "$2,00 / mês"
+            "value" : "$8,32 / mês"
+          }
+        }
+      }
+    },
+    "setup.pro_tier_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Business Pro Tier"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nivel Pro Empresarial"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nível Pro Empresarial"
+          }
+        }
+      }
+    },
+    "setup.lifetime_member" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lifetime Member"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Miembro de por Vida"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membro Vitalício"
+          }
+        }
+      }
+    },
+    "setup.lifetime_unlock" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock Lifetime Basic Access ($2.99)"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquear Acceso Básico de por Vida ($2.99)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desbloquear Acesso Básico Vitalício ($2,99)"
+          }
+        }
+      }
+    },
+    "setup.trial_active_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active 30-Day Free Trial"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prueba Gratis Activa de 30 Días"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teste Grátis Ativo de 30 Dias"
+          }
+        }
+      }
+    },
+    "setup.trial_days_remaining" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld days remaining in your trial"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quedan %lld días en tu prueba"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld dias restantes no seu teste"
           }
         }
       }
