@@ -16,6 +16,39 @@ enum ChatBubbleTone {
     case warning
 }
 
+enum AssistantConversationLanguage {
+    case english
+    case spanish
+    case portuguese
+
+    static func detect(from text: String) -> AssistantConversationLanguage {
+        let lower = text
+            .lowercased()
+            .folding(options: .diacriticInsensitive, locale: nil)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let portugueseMarkers = [
+            "recebi", "ganhei", "faturei", "me pagaram", "gastei", "paguei", "comprei", "perdi",
+            "proximo mes", "mes que vem", "mensal", "quinzenal", "semanal", "anual",
+            "voce", "você", "nao", "não", "orçamento", "orçamento", "lançamento", "lancamento",
+            "restaurante", "jantar", "doação", "doacao", "assinaturas",
+        ]
+        let spanishMarkers = [
+            "gané", "gane", "recibí", "recibi", "conseguí", "consegui", "me pagaron",
+            "gasté", "gaste", "pagué", "pague", "compré", "compre", "perdí", "perdi",
+            "proximo mes", "próximo mes", "mensual", "quincenal", "semanal", "anual",
+            "presupuesto", "anotado", "restaurante", "donación", "donacion", "suscripciones",
+            "podrías", "podrias", "cuánto", "cuanto",
+        ]
+
+        let ptScore = portugueseMarkers.reduce(0) { $0 + (lower.contains($1) ? 1 : 0) }
+        let esScore = spanishMarkers.reduce(0) { $0 + (lower.contains($1) ? 1 : 0) }
+
+        if ptScore > esScore, ptScore >= 1 { return .portuguese }
+        if esScore > ptScore, esScore >= 1 { return .spanish }
+        return .english
+    }
+}
+
 struct ChatMessage: Identifiable {
     let id = UUID()
     let isUser: Bool
@@ -45,28 +78,55 @@ struct ChatMessage: Identifiable {
 
     private static func resolveAssistantTone(text: String, isWarning: Bool) -> ChatBubbleTone {
         if isWarning { return .warning }
-        if text.hasPrefix("Logged ") {
-            if text.contains(" from ") { return .incomeConfirmation }
-            if text.contains(" to ") { return .expenseConfirmation }
+        if isLoggedConfirmation(text) {
+            if isIncomeConfirmationText(text) { return .incomeConfirmation }
+            if isExpenseConfirmationText(text) { return .expenseConfirmation }
         }
         if text.contains("🔒")
             || text.localizedCaseInsensitiveContains("access denied")
+            || text.localizedCaseInsensitiveContains("acceso denegado")
+            || text.localizedCaseInsensitiveContains("acesso negado")
         {
             return .warning
         }
         return .assistantStandard
     }
 
-    static func isConversationExpirationMessage(_ text: String) -> Bool {
-        text == String(localized: "assistant.entry_expired")
-            || text == String(localized: "assistant.entry_interrupted")
+    private static func isLoggedConfirmation(_ text: String) -> Bool {
+        text.hasPrefix("Logged ")
+            || text.hasPrefix("Registré ")
+            || text.hasPrefix("Registrei ")
+    }
+
+    static func isIncomeConfirmationText(_ text: String) -> Bool {
+        (text.hasPrefix("Logged ") && text.contains(" from "))
+            || (text.hasPrefix("Registré ") && text.contains(" de "))
+            || (text.hasPrefix("Registrei ") && text.contains(" de "))
+    }
+
+    static func isExpenseConfirmationText(_ text: String) -> Bool {
+        (text.hasPrefix("Logged ") && text.contains(" to "))
+            || (text.hasPrefix("Registré ") && text.contains(" en "))
+            || (text.hasPrefix("Registrei ") && text.contains(" em "))
     }
 
     static func toneForConfirmation(_ text: String) -> ChatBubbleTone {
-        if text.hasPrefix("🔮 Future Projection Logged:") { return .futureProjection }
-        if text.contains(" from ") { return .incomeConfirmation }
-        if text.contains(" to ") { return .expenseConfirmation }
+        if text.hasPrefix("🔮 Future Projection Logged:")
+            || text.contains("Proyección Futura Registrada:")
+            || text.contains("Projeção Futura Registrada:")
+        {
+            return .futureProjection
+        }
+        if isIncomeConfirmationText(text) { return .incomeConfirmation }
+        if isExpenseConfirmationText(text) { return .expenseConfirmation }
         return .assistantStandard
+    }
+
+    static func isConversationExpirationMessage(_ text: String) -> Bool {
+        text == String(localized: "assistant.entry_expired")
+            || text == String(localized: "assistant.entry_interrupted")
+            || text == "Tu entrada pendiente expiró por inactividad. Puedes empezar de nuevo cuando quieras."
+            || text == "Seu lançamento pendente expirou por inatividade. Você pode recomeçar quando quiser."
     }
 }
 
@@ -273,6 +333,7 @@ private struct AssistantBatchResult {
     var pendingSecureQuery: SecureQueryRoute?
     var offTopicKind: AssistantOffTopicKind = .none
     var modificationProposal: ModificationProposal?
+    var responseLanguage: AssistantConversationLanguage = .english
 }
 
 private enum AssistantOffTopicKind {
@@ -311,50 +372,73 @@ private struct AssistantNLPEngine {
         .carMaintenance: [
             "vehicle maintenance", "car maintenance", "car repair", "car repairs",
             "auto repair", "auto repairs", "car fix", "mechanic", "tires", "tyres",
-            "oil change", "brake repair", "auto shop"
+            "oil change", "brake repair", "auto shop",
+            "reparación de auto", "reparacion de auto", "reparo de carro", "mecánico", "mecanico",
         ],
         .busTrainPass: [
             "bus/metro/train", "bus/metro/train pass", "bus/train pass", "bus pass",
-            "metro pass", "train pass", "transit pass", "metro"
+            "metro pass", "train pass", "transit pass", "metro",
+            "metro/autobús", "metro/autobus", "autobús", "autobus",
+            "metro/ônibus", "metro/onibus", "ônibus", "onibus",
         ],
-        .coffeeRun: ["coffee run", "coffee"],
-        .groceries: ["groceries", "grocery"],
-        .restaurantDinner: ["restaurant dinner", "restaurant dining", "restaurant", "dining", "dinner"],
-        .fastFood: ["fast food"],
+        .coffeeRun: ["coffee run", "coffee", "café", "cafe"],
+        .groceries: ["groceries", "grocery", "supermercado", "comestibles"],
+        .restaurantDinner: [
+            "restaurant dinner", "restaurant dining", "restaurant", "dining", "dinner",
+            "comida/restaurante", "comida", "restaurante/jantar", "restaurante", "jantar",
+        ],
+        .fastFood: ["fast food", "comida rápida", "comida rapida"],
         .diningMiscellaneous: ["dining misc", "dining miscellaneous", "food misc", "groceries misc"],
-        .electricBill: ["electric bill", "electric"],
-        .waterUtility: ["water utility", "water bill", "water"],
+        .electricBill: ["electric bill", "electric", "luz", "electricidad"],
+        .waterUtility: ["water utility", "water bill", "water", "agua"],
         .internetPlan: ["internet plan", "internet"],
-        .phoneBill: ["phone bill", "phone"],
-        .gasBill: ["gas bill", "gas utility", "natural gas", "natural gas bill", "heating bill"],
+        .phoneBill: ["phone bill", "phone", "teléfono", "telefone", "celular"],
+        .gasBill: [
+            "gas bill", "gas utility", "natural gas", "natural gas bill", "heating bill",
+            "gas natural", "gás utilitário", "gas utilitario", "gás", "gas",
+        ],
         .netflixStreaming: [
             "netflix/streaming", "netflix", "streaming", "streaming & subs", "streaming subs",
-            "subscriptions", "subs"
+            "subscriptions", "subs", "suscripciones", "suscripcion", "assinaturas/subs", "assinaturas",
         ],
-        .sportCourtRental: ["sport court rental", "court rental", "sports court", "sport court"],
-        .gymMembership: ["gym membership", "gym"],
-        .movieNight: ["movie night", "movie", "movies"],
-        .travelFlightHotel: ["travel flight/hotel", "flight/hotel", "flight", "hotel", "travel"],
+        .sportCourtRental: [
+            "sport court rental", "court rental", "sports court", "sport court",
+            "alquiler de cancha", "aluguel de quadra", "cancha", "quadra",
+        ],
+        .gymMembership: ["gym membership", "gym", "gimnasio", "academia"],
+        .movieNight: ["movie night", "movie", "movies", "cine", "película", "filme"],
+        .travelFlightHotel: [
+            "travel flight/hotel", "flight/hotel", "flight", "hotel", "travel",
+            "vuelo/hotel", "vuelo", "voo/hotel", "voo",
+        ],
         .leisureMiscellaneous: ["leisure misc", "leisure miscellaneous", "fun misc"],
-        .emergencyCash: ["emergency cash"],
-        .oneOffGift: ["one-off gift", "one-off gifts", "one off gift", "one off gifts", "gift"],
-        .donation: ["donation", "donate", "charity", "charitable"],
+        .emergencyCash: ["emergency cash", "efectivo de emergencia", "dinheiro de emergência"],
+        .oneOffGift: ["one-off gift", "one-off gifts", "one off gift", "one off gifts", "gift", "regalo", "presente"],
+        .donation: ["donation", "donate", "charity", "charitable", "donación", "donacion", "doação", "doacao"],
         .customMisc: ["custom", "custom expense", "custom misc"],
         .uncategorizedBlock: ["uncategorized", "uncategorized expense", "misc expense"]
     ]
 
     private static let revenueSourceAliases: [RevenueSourceType: [String]] = [
-        .salary: ["salary", "primary salary", "paycheck", "wage", "wages"],
-        .freelance: ["freelance", "freelance project", "project payout", "contract"],
-        .realEstate: ["real estate", "real estate rent", "rent income", "rent payout income"],
-        .dividends: ["dividend", "dividends", "dividend cash"],
-        .misc: ["miscellaneous income", "misc income"]
+        .salary: ["salary", "primary salary", "paycheck", "wage", "wages", "salario", "salário"],
+        .freelance: ["freelance", "freelance project", "project payout", "contract", "contrato"],
+        .realEstate: ["real estate", "real estate rent", "rent income", "rent payout income", "renta inmobiliaria", "aluguel imobiliario", "aluguel imobiliário"],
+        .dividends: ["dividend", "dividends", "dividend cash", "dividendo", "dividendos"],
+        .misc: ["miscellaneous income", "misc income", "miscelaneo", "miscelâneo", "diversos"],
     ]
 
     private static let masterIncomeFallbackKeywords: [String] = [
         "got paid", "earned", "received money", "received payment", "received a payment",
         "money received", "got money", "payment received", "was paid", "pay received",
-        "was given", "collected", "that i was owed", "i was owed"
+        "was given", "collected", "that i was owed", "i was owed",
+        "gané", "gane", "recibí", "recibi", "conseguí", "consegui", "me pagaron",
+        "recebi", "ganhei", "faturei", "me pagaram",
+    ]
+
+    private static let outflowVerbKeywords: [String] = [
+        "spent", "spend", "paid", "pay ", "bought", "purchase", "cost",
+        "gasté", "gaste", "pagué", "pague", "compré", "compre", "perdí", "perdi",
+        "gastei", "paguei", "comprei", "perdi",
     ]
 
     private static let inflowVerbPatterns: [String] = [
@@ -362,7 +446,18 @@ private struct AssistantNLPEngine {
         #"was given"#,
         #"was paid"#,
         #"\bcollected\b"#,
-        #"\breceived\b"#
+        #"\breceived\b"#,
+        #"\bgane\b"#,
+        #"\bgané\b"#,
+        #"\brecibi\b"#,
+        #"\brecibí\b"#,
+        #"\bconsegui\b"#,
+        #"\bconseguí\b"#,
+        #"me pagaron"#,
+        #"\brecebi\b"#,
+        #"\bganhei\b"#,
+        #"\bfaturei\b"#,
+        #"me pagaram"#,
     ]
 
     private static let financialInquiryMarkers: [String] = [
@@ -376,18 +471,18 @@ private struct AssistantNLPEngine {
     ]
 
     private static let monthNameTokens: [(String, Int)] = [
-        ("january", 1), ("jan", 1),
-        ("february", 2), ("feb", 2),
-        ("march", 3), ("mar", 3),
-        ("april", 4), ("apr", 4),
-        ("may", 5),
-        ("june", 6), ("jun", 6),
-        ("july", 7), ("jul", 7),
-        ("august", 8), ("aug", 8),
-        ("september", 9), ("sep", 9), ("sept", 9),
-        ("october", 10), ("oct", 10),
-        ("november", 11), ("nov", 11),
-        ("december", 12), ("dec", 12)
+        ("january", 1), ("jan", 1), ("enero", 1), ("janeiro", 1),
+        ("february", 2), ("feb", 2), ("febrero", 2), ("fevereiro", 2),
+        ("march", 3), ("mar", 3), ("marzo", 3), ("marco", 3),
+        ("april", 4), ("apr", 4), ("abril", 4),
+        ("may", 5), ("mayo", 5), ("maio", 5),
+        ("june", 6), ("jun", 6), ("junio", 6), ("junho", 6),
+        ("july", 7), ("jul", 7), ("julio", 7), ("julho", 7),
+        ("august", 8), ("aug", 8), ("agosto", 8),
+        ("september", 9), ("sep", 9), ("sept", 9), ("septiembre", 9), ("setembro", 9),
+        ("october", 10), ("oct", 10), ("octubre", 10), ("outubro", 10),
+        ("november", 11), ("nov", 11), ("noviembre", 11), ("novembro", 11),
+        ("december", 12), ("dec", 12), ("diciembre", 12), ("dezembro", 12),
     ]
 
     private struct ExpenseStatusMatch {
@@ -451,7 +546,9 @@ private struct AssistantNLPEngine {
     }
 
     private static func normalizeSpokenQuery(_ raw: String) -> String {
-        var text = raw.lowercased()
+        var text = raw
+            .lowercased()
+            .folding(options: .diacriticInsensitive, locale: nil)
         text = text.replacingOccurrences(of: "’", with: "'")
         text = text
             .replacingOccurrences(of: "how much i've i", with: "how much i've")
@@ -506,9 +603,13 @@ private struct AssistantNLPEngine {
         guard containsLoggerDigits(text) else { return false }
         let loggingMarkers = [
             "spent", "spend", "paid", "log", "add", "got", "received",
-            "earned", "bought", "cost", "charge"
+            "earned", "bought", "cost", "charge",
+            "gaste", "pague", "compre", "perdi", "ganhe", "ganhe", "gane", "recibi", "consegui",
+            "gastei", "paguei", "comprei", "recebi", "ganhei", "faturei",
         ]
         return loggingMarkers.contains { text.contains($0) }
+            || outflowVerbKeywords.contains { text.contains($0) }
+            || matchesInflowVerbWithAmount(text)
     }
 
     private static func isGenericRunwayInquiry(_ text: String) -> Bool {
@@ -768,11 +869,20 @@ private struct AssistantNLPEngine {
             let trimmedChunk = chunk.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedChunk.isEmpty else { continue }
 
-            if trimmedChunk.lowercased().contains(" and ") {
-                segments.append(contentsOf: trimmedChunk
-                    .components(separatedBy: " and ")
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty })
+            if trimmedChunk.lowercased().contains(" and ")
+                || trimmedChunk.lowercased().contains(" y ")
+                || trimmedChunk.lowercased().contains(" e ")
+            {
+                let separators = [" and ", " y ", " e "]
+                var parts: [String] = [trimmedChunk]
+                for separator in separators {
+                    parts = parts.flatMap { chunk in
+                        chunk.components(separatedBy: separator)
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+                    }
+                }
+                segments.append(contentsOf: parts)
             } else {
                 segments.append(trimmedChunk)
             }
@@ -1228,18 +1338,18 @@ private struct AssistantNLPEngine {
     }
 
     private static let monthTokenTable: [(month: Int, tokens: [String])] = [
-        (1, ["january", "jan"]),
-        (2, ["february", "feb"]),
-        (3, ["march", "mar"]),
-        (4, ["april", "apr"]),
-        (5, ["may"]),
-        (6, ["june", "jun"]),
-        (7, ["july", "jul"]),
-        (8, ["august", "aug"]),
-        (9, ["september", "sep", "sept"]),
-        (10, ["october", "oct"]),
-        (11, ["november", "nov"]),
-        (12, ["december", "dec"]),
+        (1, ["january", "jan", "enero", "janeiro"]),
+        (2, ["february", "feb", "febrero", "fevereiro"]),
+        (3, ["march", "mar", "marzo", "marco"]),
+        (4, ["april", "apr", "abril"]),
+        (5, ["may", "mayo", "maio"]),
+        (6, ["june", "jun", "junio", "junho"]),
+        (7, ["july", "jul", "julio", "julho"]),
+        (8, ["august", "aug", "agosto"]),
+        (9, ["september", "sep", "sept", "septiembre", "setembro"]),
+        (10, ["october", "oct", "octubre", "outubro"]),
+        (11, ["november", "nov", "noviembre", "novembro"]),
+        (12, ["december", "dec", "diciembre", "dezembro"]),
     ]
 
     private static let nextMonthTemporalPhrases = [
@@ -1249,6 +1359,14 @@ private struct AssistantNLPEngine {
         "starting in next month",
         "starting next month",
         "next month",
+        "proximo mes",
+        "próximo mes",
+        "el proximo mes",
+        "para el proximo mes",
+        "para o proximo mes",
+        "proximo mês",
+        "próximo mês",
+        "mes que vem",
     ]
 
     private static func parseTimelineProjection(from text: String, referenceDate: Date = Date()) -> TimelineProjection? {
@@ -1273,6 +1391,9 @@ private struct AssistantNLPEngine {
                     "for \(token)",
                     "starting in \(token)",
                     "starting \(token)",
+                    "en \(token)",
+                    "em \(token)",
+                    "para \(token)",
                 ].contains { containsTemporalPhrase(lower, $0) }
 
                 // Avoid treating the modal verb "may" as the month of May unless clearly qualified.
@@ -1456,10 +1577,12 @@ private struct AssistantNLPEngine {
         expenseStreams: [ExpenseStream],
         revenueStreams: [RevenueStream],
         userSettings: UserProfileSettings,
-        selectedMonth: Date
+        selectedMonth: Date,
+        responseLanguage: AssistantConversationLanguage? = nil
     ) -> AssistantBatchResult {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = normalizeSpokenQuery(clean)
+        let language = responseLanguage ?? AssistantConversationLanguage.detect(from: clean)
 
         // Order of Operations — Step 1: lock destination month before any category, cadence, or mutate rules.
         let lockedTimeline = parseTimelineProjection(from: clean)
@@ -1470,28 +1593,34 @@ private struct AssistantNLPEngine {
         case .inquiryBreakdown:
             var result = AssistantBatchResult()
             result.pendingSecureQuery = .streamBreakdown(queryText: clean)
+            result.responseLanguage = language
             return result
 
         case .runwayHealth:
             var result = AssistantBatchResult()
             result.pendingSecureQuery = .runway(queryText: clean)
+            result.responseLanguage = language
             return result
 
         case .categoryStatus:
             var result = AssistantBatchResult()
             result.pendingSecureQuery = .categoryStatus(queryText: clean)
+            result.responseLanguage = language
             return result
 
         case .logger:
-            return processLoggerMessage(
+            var result = processLoggerMessage(
                 clean: clean,
                 lower: lower,
                 lockedTimeline: lockedTimeline,
                 currencySymbol: currencySymbol,
                 expenseStreams: expenseStreams,
                 revenueStreams: revenueStreams,
-                selectedMonth: selectedMonth
+                selectedMonth: selectedMonth,
+                language: language
             )
+            result.responseLanguage = language
+            return result
 
         case .offTopic:
             var result = AssistantBatchResult()
@@ -1500,6 +1629,7 @@ private struct AssistantNLPEngine {
             } else {
                 result.offTopicKind = .softRedirect
             }
+            result.responseLanguage = language
             return result
         }
     }
@@ -1512,7 +1642,8 @@ private struct AssistantNLPEngine {
         currencySymbol: String,
         expenseStreams: [ExpenseStream],
         revenueStreams: [RevenueStream],
-        selectedMonth: Date
+        selectedMonth: Date,
+        language: AssistantConversationLanguage
     ) -> AssistantBatchResult {
         if let proposal = detectModificationProposal(
             text: clean,
@@ -1591,14 +1722,15 @@ private struct AssistantNLPEngine {
             ) {
             case .commit(let action):
                 result.commits.append(action)
-                result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol))
+                result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol, language: language))
 
             case .needsCadence(let partial, let label):
                 let amount = partialAmount(from: partial)
                 if segments.count == 1 {
                     result.followUpQuestion = cadenceClarificationMessage(
                         amount: amount,
-                        currencySymbol: currencySymbol
+                        currencySymbol: currencySymbol,
+                        language: language
                     )
                     result.followUpContext = .awaitingCadence(partial: partial)
                 } else {
@@ -1625,7 +1757,11 @@ private struct AssistantNLPEngine {
 
             case .needsRevenueSource(let amount, let cadence, let frequency, _):
                 if segments.count == 1 {
-                    result.followUpQuestion = "Is the \(currencySymbol)\(formatNumber(amount)) inflow salary, freelance, real estate rent, dividends, or miscellaneous?"
+                    result.followUpQuestion = revenueSourceClarificationMessage(
+                        amount: amount,
+                        currencySymbol: currencySymbol,
+                        language: language
+                    )
                     result.followUpContext = .awaitingRevenueSource(
                         amount: amount,
                         cadence: cadence,
@@ -1650,7 +1786,11 @@ private struct AssistantNLPEngine {
             case .needsExpenseSubcategory(let category, let amount, let cadence, let frequency):
                 let options = category.subCategories.map(\.localizedTitle).joined(separator: ", ")
                 if segments.count == 1 {
-                    result.followUpQuestion = "Which \(category.localizedTitle) subcategory fits best: \(options)?"
+                    result.followUpQuestion = expenseSubcategoryClarificationMessage(
+                        categoryTitle: category.localizedTitle,
+                        options: options,
+                        language: language
+                    )
                     result.followUpContext = .awaitingExpenseSubcategory(
                         category: category,
                         amount: amount,
@@ -1687,7 +1827,8 @@ private struct AssistantNLPEngine {
                     result.followUpQuestion = categoryClarificationMessage(
                         amount: segmentAmount,
                         description: segment,
-                        currencySymbol: currencySymbol
+                        currencySymbol: currencySymbol,
+                        language: language
                     )
                 } else {
                     result.warnings.append("\(entryLabel) — could not identify a budget entry.")
@@ -1917,9 +2058,11 @@ private struct AssistantNLPEngine {
         cache: [PendingEntry],
         currencySymbol: String,
         expenseStreams: [ExpenseStream] = [],
-        revenueStreams: [RevenueStream] = []
+        revenueStreams: [RevenueStream] = [],
+        language: AssistantConversationLanguage = .english
     ) -> (result: AssistantBatchResult, remaining: [PendingEntry]) {
         var result = AssistantBatchResult()
+        result.responseLanguage = language
         var workingCache = cache
 
         let responseSegments = splitBatchEntries(from: text)
@@ -1948,7 +2091,7 @@ private struct AssistantNLPEngine {
             )
             if let action = evaluation.commit {
                 result.commits.append(action)
-                result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol))
+                result.confirmations.append(confirmation(for: action, currencySymbol: currencySymbol, language: language))
             } else if let updated = evaluation.updated {
                 unresolved.append(updated)
             }
@@ -1960,10 +2103,12 @@ private struct AssistantNLPEngine {
     static func resolveFollowUp(
         _ text: String,
         context: AIFollowUpContext,
-        currencySymbol: String
+        currencySymbol: String,
+        language: AssistantConversationLanguage = .english
     ) -> AssistantBatchResult {
         let lower = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         var result = AssistantBatchResult()
+        result.responseLanguage = language
 
         switch context {
         case .none:
@@ -1990,12 +2135,16 @@ private struct AssistantNLPEngine {
                     originalPhrase: sourcePhrase
                 )
                 result.commits = [action]
-                result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+                result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol, language: language)]
                 result.followUpContext = .none
 
             case .revenue(let amount, let source, let sourcePhrase):
                 guard let source else {
-                    result.followUpQuestion = "Is the \(currencySymbol)\(formatNumber(amount)) inflow salary, freelance, real estate rent, dividends, or miscellaneous?"
+                    result.followUpQuestion = revenueSourceClarificationMessage(
+                        amount: amount,
+                        currencySymbol: currencySymbol,
+                        language: language
+                    )
                     result.followUpContext = .awaitingRevenueSource(
                         amount: amount,
                         cadence: cadenceInfo.cadence,
@@ -2013,13 +2162,13 @@ private struct AssistantNLPEngine {
                     sourcePhrase: sourcePhrase
                 )
                 result.commits = [action]
-                result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+                result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol, language: language)]
                 result.followUpContext = .none
             }
 
         case .awaitingRevenueSource(let amount, let cadence, let frequency, let sourcePhrase):
             guard let source = matchRevenueSource(in: lower) else {
-                result.followUpQuestion = "Please specify the income source: salary, freelance, real estate rent, dividends, or miscellaneous."
+                result.followUpQuestion = revenueSourceFollowUpMessage(language: language)
                 result.followUpContext = context
                 return result
             }
@@ -2032,7 +2181,7 @@ private struct AssistantNLPEngine {
                 sourcePhrase: sourcePhrase
             )
             result.commits = [action]
-            result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+            result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol, language: language)]
             result.followUpContext = .none
 
         case .awaitingExpenseSubcategory(let category, let amount, let cadence, let frequency, let sourcePhrase):
@@ -2049,7 +2198,7 @@ private struct AssistantNLPEngine {
                 originalPhrase: sourcePhrase
             )
             result.commits = [action]
-            result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol)]
+            result.confirmations = [confirmation(for: action, currencySymbol: currencySymbol, language: language)]
             result.followUpContext = .none
         }
 
@@ -2088,7 +2237,7 @@ private struct AssistantNLPEngine {
         expenseStreams: [ExpenseStream] = [],
         revenueStreams: [RevenueStream] = []
     ) -> SegmentParseResult {
-        let lower = segment.lowercased()
+        let lower = normalizeSpokenQuery(segment)
         guard let amount = extractAmount(from: lower) else {
             return .needsAmount
         }
@@ -2268,7 +2417,7 @@ private struct AssistantNLPEngine {
     // MARK: - Enum Matching
 
     static func matchSubCategory(in text: String) -> ExpenseSubCategory? {
-        let lower = text.lowercased()
+        let lower = normalizeSpokenQuery(text)
         var bestMatch: ExpenseSubCategory?
         var bestLength = 0
 
@@ -2319,7 +2468,7 @@ private struct AssistantNLPEngine {
     }
 
     static func matchRevenueSource(in text: String) -> RevenueSourceType? {
-        let lower = text.lowercased()
+        let lower = normalizeSpokenQuery(text)
         var bestMatch: RevenueSourceType?
         var bestLength = 0
 
@@ -2332,7 +2481,10 @@ private struct AssistantNLPEngine {
         }
 
         if bestMatch == nil,
-           lower.contains("received") || lower.contains("earned") || lower.contains("income") || lower.contains("payout") {
+           lower.contains("received") || lower.contains("earned") || lower.contains("income") || lower.contains("payout")
+            || lower.contains("recibi") || lower.contains("recibí") || lower.contains("recebi")
+            || lower.contains("gané") || lower.contains("gane") || lower.contains("ganhei")
+        {
             return nil
         }
         return bestMatch
@@ -2418,6 +2570,8 @@ private struct AssistantNLPEngine {
             "one time", "one-time", "onetime", "once", "isolated", "single",
             "non-recurring", "non recurring", "1 time",
             "only this time", "just once", "is not",
+            "una vez", "solo una vez", "única vez", "unica vez",
+            "uma vez", "somente uma vez", "unica vez",
         ]
         let isOneTimeWord = normalized == "no"
             || normalized == "one"
@@ -2432,12 +2586,20 @@ private struct AssistantNLPEngine {
         let cadence: CashCadence = isRecurring ? .recurring : .oneTime
 
         let frequency: RecurrenceFrequency
-        if lower.contains("biweekly") || lower.contains("bi-weekly") {
+        if lower.contains("biweekly") || lower.contains("bi-weekly")
+            || lower.contains("quincenal") || lower.contains("quinzenal")
+        {
             frequency = .biWeekly
-        } else if lower.contains("weekly") || lower.contains("every week") {
+        } else if lower.contains("weekly") || lower.contains("every week") || lower.contains("semanal") {
             frequency = .weekly
-        } else if lower.contains("yearly") || lower.contains("annual") || lower.contains("every year") {
+        } else if lower.contains("yearly") || lower.contains("annual") || lower.contains("every year")
+            || lower.contains("anual")
+        {
             frequency = .yearly
+        } else if lower.contains("mensual") || lower.contains("mensal") || lower.contains("monthly")
+            || lower.contains("every month") || lower.contains("cada mes") || lower.contains("todo mes")
+        {
+            frequency = .monthly
         } else {
             frequency = .monthly
         }
@@ -2451,6 +2613,8 @@ private struct AssistantNLPEngine {
             "monthly", "weekly", "biweekly", "bi-weekly", "yearly", "annual",
             "every month", "every week", "every year",
             "recurring", "recurrent",
+            "mensual", "mensal", "quincenal", "quinzenal", "semanal", "anual",
+            "cada mes", "todo mes",
         ]
         return markers.contains { lower.contains($0) }
     }
@@ -2467,23 +2631,111 @@ private struct AssistantNLPEngine {
         return CadenceInfo(cadence: .oneTime, frequency: .monthly, isExplicit: true)
     }
 
-    static func cadenceClarificationMessage(amount: Double, currencySymbol: String) -> String {
-        "I've noted your \(currencySymbol)\(formatNumber(amount)) entry! 📝 What is the recurrence cadence for this transaction?"
-    }
-
-    private static func cadenceFollowUpQuestion(for label: String) -> String {
-        _ = label
-        return String(localized: "assistant.cadence_follow_up")
+    static func cadenceClarificationMessage(
+        amount: Double,
+        currencySymbol: String,
+        language: AssistantConversationLanguage = .english
+    ) -> String {
+        let formattedAmount = "\(currencySymbol)\(formatNumber(amount))"
+        switch language {
+        case .spanish:
+            return "¡He anotado tu entrada de \(formattedAmount)! 📝 ¿Cuál es la cadencia de recurrencia para esta transacción?"
+        case .portuguese:
+            return "Anotei seu lançamento de \(formattedAmount)! 📝 Qual é a cadência de recorrência para esta transação?"
+        case .english:
+            return "I've noted your \(formattedAmount) entry! 📝 What is the recurrence cadence for this transaction?"
+        }
     }
 
     static func categoryClarificationMessage(
         amount: Double,
         description: String,
-        currencySymbol: String
+        currencySymbol: String,
+        language: AssistantConversationLanguage = .english
     ) -> String {
         let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
-        let displayDescription = trimmedDescription.isEmpty ? "this entry" : trimmedDescription
-        return "I've noted your \(currencySymbol)\(formatNumber(amount)) entry! 📝 I couldn't quite identify the specific budget category for '\(displayDescription)'—could you please tell me which expense type or subcategory you'd like to log this under?"
+        let displayDescription: String
+        switch language {
+        case .spanish:
+            displayDescription = trimmedDescription.isEmpty ? "esta entrada" : trimmedDescription
+        case .portuguese:
+            displayDescription = trimmedDescription.isEmpty ? "este lançamento" : trimmedDescription
+        case .english:
+            displayDescription = trimmedDescription.isEmpty ? "this entry" : trimmedDescription
+        }
+        let formattedAmount = "\(currencySymbol)\(formatNumber(amount))"
+        switch language {
+        case .spanish:
+            return "¡He anotado tu entrada de \(formattedAmount)! 📝 No pude identificar la categoría de presupuesto específica para '\(displayDescription)'—¿podrías decirme bajo qué tipo de gasto o subcategoría te gustaría registrar esto?"
+        case .portuguese:
+            return "Anotei seu lançamento de \(formattedAmount)! 📝 Não consegui identificar a categoria de orçamento específica para '\(displayDescription)'—você poderia me dizer em qual tipo de despesa ou subcategoria gostaria de registrar isso?"
+        case .english:
+            return "I've noted your \(formattedAmount) entry! 📝 I couldn't quite identify the specific budget category for '\(displayDescription)'—could you please tell me which expense type or subcategory you'd like to log this under?"
+        }
+    }
+
+    static func revenueSourceClarificationMessage(
+        amount: Double,
+        currencySymbol: String,
+        language: AssistantConversationLanguage
+    ) -> String {
+        let formattedAmount = "\(currencySymbol)\(formatNumber(amount))"
+        switch language {
+        case .spanish:
+            return "¿El ingreso de \(formattedAmount) es salario, freelance, renta inmobiliaria, dividendos o misceláneo?"
+        case .portuguese:
+            return "A entrada de \(formattedAmount) é salário, freelance, aluguel imobiliário, dividendos ou diversos?"
+        case .english:
+            return "Is the \(formattedAmount) inflow salary, freelance, real estate rent, dividends, or miscellaneous?"
+        }
+    }
+
+    static func revenueSourceFollowUpMessage(language: AssistantConversationLanguage) -> String {
+        switch language {
+        case .spanish:
+            return "Por favor especifica la fuente de ingreso: salario, freelance, renta inmobiliaria, dividendos o misceláneo."
+        case .portuguese:
+            return "Por favor, especifique a fonte de renda: salário, freelance, aluguel imobiliário, dividendos ou diversos."
+        case .english:
+            return "Please specify the income source: salary, freelance, real estate rent, dividends, or miscellaneous."
+        }
+    }
+
+    static func expenseSubcategoryClarificationMessage(
+        categoryTitle: String,
+        options: String,
+        language: AssistantConversationLanguage
+    ) -> String {
+        switch language {
+        case .spanish:
+            return "¿Qué subcategoría de \(categoryTitle) encaja mejor: \(options)?"
+        case .portuguese:
+            return "Qual subcategoria de \(categoryTitle) se encaixa melhor: \(options)?"
+        case .english:
+            return "Which \(categoryTitle) subcategory fits best: \(options)?"
+        }
+    }
+
+    static func entryExpiredMessage(for language: AssistantConversationLanguage) -> String {
+        switch language {
+        case .spanish:
+            return "Tu entrada pendiente expiró por inactividad. Puedes empezar de nuevo cuando quieras."
+        case .portuguese:
+            return "Seu lançamento pendente expirou por inatividade. Você pode recomeçar quando quiser."
+        case .english:
+            return String(localized: "assistant.entry_expired")
+        }
+    }
+
+    static func emptyInputFallbackMessage(for language: AssistantConversationLanguage) -> String {
+        switch language {
+        case .spanish:
+            return "Incluye un monto y una categoría para registrar una entrada, o pide un desglose de flujos, revisar la pista de liquidez o consultar el estado de una categoría."
+        case .portuguese:
+            return "Inclua um valor e uma categoria para registrar um lançamento, ou peça um detalhamento de fluxos, verificar a pista de liquidez ou revisar o status de uma categoria."
+        case .english:
+            return "Please include an amount and category to log an entry, or ask to break down streams, check runway health, or review a category budget status."
+        }
     }
 
     static func isFreshTransactionInterruption(_ text: String) -> Bool {
@@ -2502,6 +2754,7 @@ private struct AssistantNLPEngine {
 
         let oneTimeMarkers = [
             "one time", "one-time", "just once", "only this time", "is not", "none",
+            "una vez", "solo una vez", "unica vez", "uma vez", "somente uma vez",
         ]
         return oneTimeMarkers.contains { lower.contains($0) }
     }
@@ -2511,6 +2764,8 @@ private struct AssistantNLPEngine {
             "spent", "spend", "paid", "pay ", "cost", "bought", "purchase",
             "got ", "earned", "made ", "received", "income", "expense",
             "for rent", "on gas", "on coffee", "log ", "add ",
+            "gaste", "pague", "compre", "gane", "recibi", "consegui",
+            "gastei", "paguei", "comprei", "recebi", "ganhei", "faturei",
         ]
         if transactionMarkers.contains(where: { lower.contains($0) }) { return true }
         if isRevenueSegment(lower) { return true }
@@ -2912,9 +3167,17 @@ private struct AssistantNLPEngine {
     }
 
     private static func isRevenueSegment(_ lower: String) -> Bool {
+        if outflowVerbKeywords.contains(where: { lower.contains($0) }) {
+            let hasStrongInflow = matchesInflowVerbWithAmount(lower)
+                || masterIncomeFallbackKeywords.contains { lower.contains($0) }
+            if !hasStrongInflow { return false }
+        }
+
         if matchSubCategory(in: lower) != nil,
            !lower.contains("income") && !lower.contains("earned") && !lower.contains("received")
-           && !matchesInflowVerbWithAmount(lower) {
+           && !lower.contains("ingreso") && !lower.contains("renda")
+           && !matchesInflowVerbWithAmount(lower)
+        {
             return false
         }
 
@@ -2923,7 +3186,9 @@ private struct AssistantNLPEngine {
         let revenueMarkers = [
             "got paid", "earned", "received money", "was given", "was paid", "collected",
             "received", "income", "inflow", "salary", "paycheck", "payout",
-            "freelance", "dividend", "rent income", "deposit", "that i was owed", "i was owed"
+            "freelance", "dividend", "rent income", "deposit", "that i was owed", "i was owed",
+            "gané", "gane", "recibí", "recibi", "conseguí", "consegui", "me pagaron",
+            "recebi", "ganhei", "faturei", "me pagaram", "ingreso", "renda",
         ]
         if revenueMarkers.contains(where: { lower.contains($0) }) { return true }
         if matchRevenueSource(in: lower) != nil { return true }
@@ -2946,31 +3211,81 @@ private struct AssistantNLPEngine {
             : String(format: "%.2f", value)
     }
 
-    private static func confirmation(for action: AssistantCommitAction, currencySymbol: String) -> String {
+    private static func confirmation(
+        for action: AssistantCommitAction,
+        currencySymbol: String,
+        language: AssistantConversationLanguage = .english
+    ) -> String {
         switch action {
         case .expense(let amount, let subcategory, let cadence, _, let startDate, _):
             let category = subcategory.parentCategory
-            var message = "Logged \(currencySymbol)\(formatNumber(amount)) to \(category.localizedTitle) · \(subcategory.localizedTitle) (\(cadence.localizedTitle.lowercased()))."
+            let cadenceLabel = cadence.localizedTitle.lowercased()
+            var message: String
+            switch language {
+            case .spanish:
+                message = "Registré \(currencySymbol)\(formatNumber(amount)) en \(category.localizedTitle) · \(subcategory.localizedTitle) (\(cadenceLabel))."
+            case .portuguese:
+                message = "Registrei \(currencySymbol)\(formatNumber(amount)) em \(category.localizedTitle) · \(subcategory.localizedTitle) (\(cadenceLabel))."
+            case .english:
+                message = "Logged \(currencySymbol)\(formatNumber(amount)) to \(category.localizedTitle) · \(subcategory.localizedTitle) (\(cadenceLabel))."
+            }
             if let monthLabel = futureMonthLabel(for: startDate) {
-                message += " 🔮 Projected for \(monthLabel)."
+                switch language {
+                case .spanish:
+                    message += " 🔮 Proyectado para \(monthLabel)."
+                case .portuguese:
+                    message += " 🔮 Projetado para \(monthLabel)."
+                case .english:
+                    message += " 🔮 Projected for \(monthLabel)."
+                }
             }
             return message
 
         case .revenue(let amount, let source, let cadence, _, let startDate, _):
-            var message = "Logged \(currencySymbol)\(formatNumber(amount)) from \(source.localizedTitle) (\(cadence.localizedTitle.lowercased()))."
+            let cadenceLabel = cadence.localizedTitle.lowercased()
+            var message: String
+            switch language {
+            case .spanish:
+                message = "Registré \(currencySymbol)\(formatNumber(amount)) de \(source.localizedTitle) (\(cadenceLabel))."
+            case .portuguese:
+                message = "Registrei \(currencySymbol)\(formatNumber(amount)) de \(source.localizedTitle) (\(cadenceLabel))."
+            case .english:
+                message = "Logged \(currencySymbol)\(formatNumber(amount)) from \(source.localizedTitle) (\(cadenceLabel))."
+            }
             if let monthLabel = futureMonthLabel(for: startDate) {
-                message += " 🔮 Projected for \(monthLabel)."
+                switch language {
+                case .spanish:
+                    message += " 🔮 Proyectado para \(monthLabel)."
+                case .portuguese:
+                    message += " 🔮 Projetado para \(monthLabel)."
+                case .english:
+                    message += " 🔮 Projected for \(monthLabel)."
+                }
             }
             return message
         }
     }
 
-    static func softRedirectMessage() -> String {
-        "I can help log entries or check category spending. What would you like to record or review?"
+    static func softRedirectMessage(for language: AssistantConversationLanguage = .english) -> String {
+        switch language {
+        case .spanish:
+            return "Puedo ayudarte a registrar entradas o revisar el gasto por categoría. ¿Qué te gustaría registrar o consultar?"
+        case .portuguese:
+            return "Posso ajudar a registrar lançamentos ou revisar gastos por categoria. O que você gostaria de registrar ou consultar?"
+        case .english:
+            return "I can help log entries or check category spending. What would you like to record or review?"
+        }
     }
 
-    static func guardrailMessageText() -> String {
-        guardrailMessage
+    static func guardrailMessageText(for language: AssistantConversationLanguage = .english) -> String {
+        switch language {
+        case .spanish:
+            return "Estoy programado exclusivamente para ayudarte a administrar tu presupuesto. Avísame cuando tengas una entrada que registrar o un estado de presupuesto que revisar."
+        case .portuguese:
+            return "Estou programado exclusivamente para ajudar você a gerenciar seu orçamento. Avise quando tiver um lançamento para registrar ou um status de orçamento para consultar."
+        case .english:
+            return guardrailMessage
+        }
     }
 }
 
@@ -3267,6 +3582,7 @@ struct AssistantChatView: View {
     @State private var targetNewAmount: Double = 0
     @State private var pendingModificationOriginPhrase: String = ""
     @State private var offTopicTurnCount: Int = 0
+    @State private var activeConversationLanguage: AssistantConversationLanguage = .english
     @State private var panelMode: VaultPanelMode = .assistant
     @State private var expandedMonths: [String: Bool] = [:]
     @State private var isEvaluatingBiometrics: Bool = false
@@ -4035,6 +4351,8 @@ struct AssistantChatView: View {
     }
 
     private func evaluateInputMessageContext(_ text: String) {
+        activeConversationLanguage = AssistantConversationLanguage.detect(from: text)
+
         if pendingModificationRecord != nil {
             if AssistantNLPEngine.isModificationConfirmation(text) {
                 applyPendingModification()
@@ -4061,7 +4379,8 @@ struct AssistantChatView: View {
                 cache: pendingTransactionCache,
                 currencySymbol: userSettings.selectedCurrencySymbol,
                 expenseStreams: expenseStreams,
-                revenueStreams: revenueStreams
+                revenueStreams: revenueStreams,
+                language: activeConversationLanguage
             )
             pendingTransactionCache = resolution.remaining
             batchResult = resolution.result
@@ -4084,7 +4403,8 @@ struct AssistantChatView: View {
             batchResult = AssistantNLPEngine.resolveFollowUp(
                 text,
                 context: pendingContext,
-                currencySymbol: userSettings.selectedCurrencySymbol
+                currencySymbol: userSettings.selectedCurrencySymbol,
+                language: activeConversationLanguage
             )
         } else {
             batchResult = AssistantNLPEngine.parseUserMessage(
@@ -4094,8 +4414,13 @@ struct AssistantChatView: View {
                 expenseStreams: expenseStreams,
                 revenueStreams: revenueStreams,
                 userSettings: userSettings,
-                selectedMonth: selectedMonthDate
+                selectedMonth: selectedMonthDate,
+                responseLanguage: activeConversationLanguage
             )
+        }
+
+        if batchResult.responseLanguage != .english {
+            activeConversationLanguage = batchResult.responseLanguage
         }
 
         if !batchResult.pendingEntries.isEmpty {
@@ -4207,10 +4532,17 @@ struct AssistantChatView: View {
         pendingContext = .none
         pendingTransactionCache = []
         cancelPendingTimeout()
-        appendAssistantMessage(String(localized: "assistant.entry_expired"), tone: .warning)
+        appendAssistantMessage(
+            AssistantNLPEngine.entryExpiredMessage(for: activeConversationLanguage),
+            tone: .warning
+        )
     }
 
     private func applyBatchResult(_ result: AssistantBatchResult, fromPendingCacheResolution: Bool = false) {
+        let language = result.responseLanguage == .english
+            ? activeConversationLanguage
+            : result.responseLanguage
+
         if let secureQuery = result.pendingSecureQuery {
             authenticateAndDeliverSecureQuery(secureQuery)
             return
@@ -4219,11 +4551,11 @@ struct AssistantChatView: View {
         switch result.offTopicKind {
         case .guardrail:
             offTopicTurnCount = 0
-            appendAssistantMessage(AssistantNLPEngine.guardrailMessageText(), tone: .warning)
+            appendAssistantMessage(AssistantNLPEngine.guardrailMessageText(for: language), tone: .warning)
             return
         case .softRedirect:
             offTopicTurnCount += 1
-            appendAssistantMessage(AssistantNLPEngine.softRedirectMessage())
+            appendAssistantMessage(AssistantNLPEngine.softRedirectMessage(for: language))
             return
         case .none:
             offTopicTurnCount = 0
@@ -4283,7 +4615,7 @@ struct AssistantChatView: View {
            pendingTransactionCache.isEmpty,
            !fromPendingCacheResolution {
             appendAssistantMessage(
-                "Please include an amount and category to log an entry, or ask to break down streams, check runway health, or review a category budget status.",
+                AssistantNLPEngine.emptyInputFallbackMessage(for: language),
                 tone: .assistantStandard
             )
         }
