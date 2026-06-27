@@ -568,6 +568,7 @@ struct ExpenseBreakdownMathEngine {
         asOf: Date = Date()
     ) -> [ExpenseCategoryTotal] {
         var totals: [ExpenseCategory: Double] = [:]
+        let calendar = Calendar.current
 
         switch scope {
         case .thisMonth:
@@ -578,20 +579,43 @@ struct ExpenseBreakdownMathEngine {
             )
 
         case .accumulatedTotal:
-            let calendar = Calendar.current
-            guard let rangeStart = earliestExpenseMonth(expenses: expenses, calendar: calendar),
-                  let rangeEnd = calendar.date(from: calendar.dateComponents([.year, .month], from: asOf))
-            else { return [] }
+            guard
+                let rangeStart = earliestExpenseMonth(expenses: expenses, calendar: calendar),
+                let contextMonthStart = monthStart(for: selectedMonth, calendar: calendar),
+                let currentMonthStart = monthStart(for: asOf, calendar: calendar)
+            else {
+                return []
+            }
 
-            var monthCursor = rangeStart
-            while monthCursor <= rangeEnd {
-                accumulateMonth(
+            if contextMonthStart <= currentMonthStart {
+                accumulateThroughMonth(
                     expenses: expenses,
-                    month: monthCursor,
+                    rangeStart: rangeStart,
+                    rangeEnd: contextMonthStart,
+                    calendar: calendar,
                     into: &totals
                 )
-                guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: monthCursor) else { break }
-                monthCursor = nextMonth
+            } else {
+                accumulateThroughMonth(
+                    expenses: expenses,
+                    rangeStart: rangeStart,
+                    rangeEnd: currentMonthStart,
+                    calendar: calendar,
+                    into: &totals
+                )
+
+                guard let projectionStart = calendar.date(byAdding: .month, value: 1, to: currentMonthStart) else {
+                    break
+                }
+
+                accumulateThroughMonth(
+                    expenses: expenses,
+                    rangeStart: projectionStart,
+                    rangeEnd: contextMonthStart,
+                    calendar: calendar,
+                    recurringOnly: true,
+                    into: &totals
+                )
             }
         }
 
@@ -601,12 +625,40 @@ struct ExpenseBreakdownMathEngine {
             .sorted { $0.amount > $1.amount }
     }
 
+    private static func accumulateThroughMonth(
+        expenses: [ExpenseStream],
+        rangeStart: Date,
+        rangeEnd: Date,
+        calendar: Calendar,
+        recurringOnly: Bool = false,
+        into totals: inout [ExpenseCategory: Double]
+    ) {
+        guard rangeStart <= rangeEnd else { return }
+
+        var monthCursor = rangeStart
+        while monthCursor <= rangeEnd {
+            accumulateMonth(
+                expenses: expenses,
+                month: monthCursor,
+                recurringOnly: recurringOnly,
+                into: &totals
+            )
+            guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: monthCursor) else { break }
+            monthCursor = nextMonth
+        }
+    }
+
     private static func accumulateMonth(
         expenses: [ExpenseStream],
         month: Date,
+        recurringOnly: Bool = false,
         into totals: inout [ExpenseCategory: Double]
     ) {
         for expense in expenses {
+            if recurringOnly, expense.cadence != .recurring {
+                continue
+            }
+
             let occurrences = FinancialTimelineHelper.occurrencesInMonth(
                 startDate: expense.startDate,
                 endDate: expense.endDate,
@@ -619,12 +671,16 @@ struct ExpenseBreakdownMathEngine {
         }
     }
 
+    private static func monthStart(for date: Date, calendar: Calendar) -> Date? {
+        calendar.date(from: calendar.dateComponents([.year, .month], from: date))
+    }
+
     private static func earliestExpenseMonth(
         expenses: [ExpenseStream],
         calendar: Calendar
     ) -> Date? {
         guard let earliest = expenses.map(\.startDate).min() else { return nil }
-        return calendar.date(from: calendar.dateComponents([.year, .month], from: earliest))
+        return monthStart(for: earliest, calendar: calendar)
     }
 }
 
