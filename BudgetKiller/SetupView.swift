@@ -635,6 +635,61 @@ private struct SecureAnalyticsDashboard: View {
     private let statusCapsuleWidth: CGFloat = 130
     private let lockedCardMinHeight: CGFloat = 132
 
+    private var isFutureTimelineMonth: Bool {
+        let calendar = Calendar.current
+        guard
+            let selectedMonthStart = calendar.date(
+                from: calendar.dateComponents([.year, .month], from: selectedMonthDate)
+            ),
+            let currentMonthStart = calendar.date(
+                from: calendar.dateComponents([.year, .month], from: Date())
+            )
+        else {
+            return false
+        }
+        return selectedMonthStart > currentMonthStart
+    }
+
+    private var accumulatedScopeContextHeader: some View {
+        HStack(spacing: 8) {
+            Text(
+                ExpenseBreakdownScope.accumulatedTotal.localizedTitle(
+                    isFutureTimelineMonth: isFutureTimelineMonth
+                )
+            )
+            .font(.caption)
+            .fontWeight(.semibold)
+            .foregroundColor(.primary)
+
+            if isFutureTimelineMonth {
+                predictiveTrajectoryBadge
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var predictiveTrajectoryBadge: some View {
+        Text("🔮 PREDICTIVE")
+            .font(.caption2.bold())
+            .foregroundColor(.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background {
+                Capsule(style: .continuous)
+                    .fill(Color.orange.opacity(0.12))
+                    .background {
+                        Capsule(style: .continuous)
+                            .fill(.ultraThinMaterial)
+                    }
+            }
+            .overlay {
+                Capsule(style: .continuous)
+                    .stroke(Color.white.opacity(0.4), lineWidth: 1)
+            }
+    }
+
     private var expenseChartSlices: [ExpenseCategoryChartSlice] {
         categoryTotals.map { total in
             ExpenseCategoryChartSlice(
@@ -943,12 +998,17 @@ private struct SecureAnalyticsDashboard: View {
 
         Picker("picker.expense_scope", selection: $expenseScope) {
             ForEach(ExpenseBreakdownScope.allCases) { option in
-                Text(option.localizedTitle).tag(option)
+                Text(option.localizedTitle(isFutureTimelineMonth: isFutureTimelineMonth))
+                    .tag(option)
             }
         }
         .pickerStyle(.segmented)
         .onChange(of: expenseScope) { _, _ in
             HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+        }
+
+        if expenseScope == .accumulatedTotal {
+            accumulatedScopeContextHeader
         }
 
         if expenseChartSlices.isEmpty {

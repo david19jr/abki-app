@@ -3366,6 +3366,29 @@
         }
       }
     },
+    "scope.projected_trajectory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projected Trajectory"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trayectoria Proyectada"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trajetória Projetada"
+          }
+        }
+      }
+    },
     "scope.this_month" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -535,9 +535,19 @@ enum ExpenseBreakdownScope: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     var localizedTitle: String {
+        localizedTitle(isFutureTimelineMonth: false)
+    }
+
+    func localizedTitle(isFutureTimelineMonth: Bool) -> String {
         switch self {
-        case .thisMonth: String(localized: "scope.this_month")
-        case .accumulatedTotal: String(localized: "scope.accumulated")
+        case .thisMonth:
+            String(localized: "scope.this_month")
+        case .accumulatedTotal:
+            if isFutureTimelineMonth {
+                String(localized: "scope.projected_trajectory")
+            } else {
+                String(localized: "scope.accumulated")
+            }
         }
     }
 }
