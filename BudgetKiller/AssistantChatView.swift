@@ -351,7 +351,8 @@ private struct AssistantNLPEngine {
         .homeRepair, .gasFuel, .uberRideshare, .carMaintenance, .groceries, .movieNight,
         .coffeeRun, .restaurantDinner, .fastFood, .diningMiscellaneous, .sportCourtRental,
         .travelFlightHotel, .leisureMiscellaneous, .emergencyCash, .oneOffGift, .donation,
-        .customMisc, .uncategorizedBlock
+        .customMisc, .uncategorizedBlock,
+        .lifeInsurance, .healthInsurance, .medicalExpenses, .supplements,
     ]
 
     private static let cadenceRequiredExpenseSubcategories: Set<ExpenseSubCategory> = [
@@ -368,7 +369,7 @@ private struct AssistantNLPEngine {
         .miscellaneous: ["miscellaneous", "misc", "housing misc", "housing miscellaneous"],
         .gasFuel: ["gas fuel", "gas", "fuel", "pump"],
         .uberRideshare: ["uber", "taxi", "rideshare", "lyft", "uber/rideshare", "uber/taxi"],
-        .carInsurance: ["car insurance", "insurance", "auto insurance"],
+        .carInsurance: ["car insurance", "auto insurance", "vehicle insurance"],
         .carMaintenance: [
             "vehicle maintenance", "car maintenance", "car repair", "car repairs",
             "auto repair", "auto repairs", "car fix", "mechanic", "tires", "tyres",
@@ -413,24 +414,37 @@ private struct AssistantNLPEngine {
         ],
         .leisureMiscellaneous: ["leisure misc", "leisure miscellaneous", "fun misc"],
         .lifeInsurance: [
-            "life insurance", "life policy", "seguro de vida", "seguro de vida",
+            "life insurance", "life cover", "life policy",
+            "seguro de vida", "cobertura de vida",
         ],
         .healthInsurance: [
             "health insurance", "medical insurance", "health plan", "health coverage",
+            "doctor", "dentist", "clinic", "hospital",
             "seguro de salud", "seguro médico", "seguro medico", "plano de saúde", "plano de saude",
+            "médico", "medico", "dentista", "clínica", "clinica",
         ],
         .medicalExpenses: [
-            "medical expenses", "medical expense", "doctor", "hospital", "copay", "co-pay",
+            "medical expenses", "medical expense", "pharmacy", "medicine", "prescription", "meds",
+            "copay", "co-pay", "farmacia", "medicina", "receta", "medicamentos",
             "gastos médicos", "gastos medicos", "despesas médicas", "despesas medicas",
+            "farmácia", "medicamento", "receita",
         ],
         .supplements: [
-            "supplements", "vitamins", "suplementos", "vitaminas",
+            "supplements", "vitamins", "protein", "creatine",
+            "suplementos", "vitaminas", "proteína", "proteina", "creatina",
         ],
         .emergencyCash: ["emergency cash", "efectivo de emergencia", "dinheiro de emergência"],
         .oneOffGift: ["one-off gift", "one-off gifts", "one off gift", "one off gifts", "gift", "regalo", "presente"],
         .donation: ["donation", "donate", "charity", "charitable", "donación", "donacion", "doação", "doacao"],
         .customMisc: ["custom", "custom expense", "custom misc"],
         .uncategorizedBlock: ["uncategorized", "uncategorized expense", "misc expense"]
+    ]
+
+    private static let expenseCategoryAliases: [ExpenseCategory: [String]] = [
+        .healthAndBeauty: [
+            "health and beauty", "health & beauty", "health beauty",
+            "salud y belleza", "saúde e beleza", "saude e beleza",
+        ],
     ]
 
     private static let revenueSourceAliases: [RevenueSourceType: [String]] = [
@@ -2505,11 +2519,22 @@ private struct AssistantNLPEngine {
     }
 
     private static func matchExpenseCategory(in text: String) -> ExpenseCategory? {
-        ExpenseCategory.allCases.first { category in
-            let title = category.localizedTitle.lowercased()
-            let raw = category.rawValue.lowercased()
-            return text.contains(title) || text.contains(raw)
+        var bestMatch: ExpenseCategory?
+        var bestLength = 0
+
+        for category in ExpenseCategory.allCases {
+            let candidates = [
+                category.localizedTitle.lowercased(),
+                category.rawValue.lowercased(),
+            ] + (expenseCategoryAliases[category] ?? [])
+
+            for alias in candidates where text.contains(alias) && alias.count > bestLength {
+                bestMatch = category
+                bestLength = alias.count
+            }
         }
+
+        return bestMatch
     }
 
     // MARK: - Cadence
@@ -3021,11 +3046,7 @@ private struct AssistantNLPEngine {
     }
 
     private static func matchedMasterExpenseCategory(in lower: String) -> ExpenseCategory? {
-        ExpenseCategory.allCases.first { category in
-            let title = category.localizedTitle.lowercased()
-            let raw = category.rawValue.lowercased()
-            return lower.contains(title) || lower.contains(raw)
-        }
+        matchExpenseCategory(in: lower)
     }
 
     private static func buildAggregateExpenseTotalReport(
