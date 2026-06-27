@@ -1137,6 +1137,7 @@ private struct SecureAnalyticsDashboard: View {
         case .food: return .orange
         case .utilities: return .yellow
         case .entertainment: return .pink
+        case .healthAndBeauty: return .teal
         case .misc: return .gray
         }
     }

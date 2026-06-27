@@ -2325,6 +2325,29 @@
         }
       }
     },
+    "category.health_and_beauty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Health & Beauty"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salud y Belleza"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saúde e Beleza"
+          }
+        }
+      }
+    },
     "category.housing" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5010,6 +5033,29 @@
         }
       }
     },
+    "subcategory.health_insurance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Health Insurance"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguro de Salud"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plano de Saúde"
+          }
+        }
+      }
+    },
     "subcategory.home_repair" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5052,6 +5098,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Plano de Internet"
+          }
+        }
+      }
+    },
+    "subcategory.life_insurance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Life Insurance"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguro de Vida"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguro de Vida"
           }
         }
       }
@@ -5121,6 +5190,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Financiamento Imobiliário"
+          }
+        }
+      }
+    },
+    "subcategory.medical_expenses" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medical Expenses"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gastos Médicos"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Despesas Médicas"
           }
         }
       }
@@ -5328,6 +5420,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Spotify"
+          }
+        }
+      }
+    },
+    "subcategory.supplements" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supplements"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suplementos"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suplementos"
           }
         }
       }

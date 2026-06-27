@@ -102,6 +102,10 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case movieNight = "Movie Night"
     case travelFlightHotel = "Travel Flight/Hotel"
     case leisureMiscellaneous = "Leisure Miscellaneous"
+    case lifeInsurance = "Life Insurance"
+    case healthInsurance = "Health Insurance"
+    case medicalExpenses = "Medical Expenses"
+    case supplements = "Supplements"
     case uncategorizedBlock = "Uncategorized Block"
     case emergencyCash = "Emergency Cash"
     case oneOffGift = "One-off Gift"
@@ -139,6 +143,10 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .movieNight: String(localized: "subcategory.movie_night")
         case .travelFlightHotel: String(localized: "subcategory.travel_flight_hotel")
         case .leisureMiscellaneous: String(localized: "subcategory.leisure_miscellaneous")
+        case .lifeInsurance: String(localized: "subcategory.life_insurance")
+        case .healthInsurance: String(localized: "subcategory.health_insurance")
+        case .medicalExpenses: String(localized: "subcategory.medical_expenses")
+        case .supplements: String(localized: "subcategory.supplements")
         case .uncategorizedBlock: String(localized: "subcategory.uncategorized")
         case .emergencyCash: String(localized: "subcategory.emergency_cash")
         case .oneOffGift: String(localized: "subcategory.one_off_gift")
@@ -160,6 +168,8 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .netflixStreaming, .spotify, .sportCourtRental, .gymMembership, .movieNight,
              .travelFlightHotel, .leisureMiscellaneous:
             return .entertainment
+        case .lifeInsurance, .healthInsurance, .medicalExpenses, .supplements:
+            return .healthAndBeauty
         case .uncategorizedBlock, .emergencyCash, .oneOffGift, .donation, .customMisc:
             return .misc
         }
@@ -180,6 +190,8 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
                 .movieNight, .gymMembership, .netflixStreaming, .sportCourtRental,
                 .travelFlightHotel, .leisureMiscellaneous
             ]
+        case .healthAndBeauty:
+            return [.lifeInsurance, .healthInsurance, .medicalExpenses, .supplements, .miscellaneous]
         case .misc:
             return [.emergencyCash, .uncategorizedBlock, .oneOffGift, .donation, .customMisc]
         }
@@ -211,6 +223,7 @@ enum ExpenseCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case food = "Groceries & Dining"
     case utilities = "Utilities & Bills"
     case entertainment = "Leisure & Fun"
+    case healthAndBeauty = "Health & Beauty"
     case misc = "Miscellaneous"
 
     var id: Self { self }
@@ -222,6 +235,7 @@ enum ExpenseCategory: String, Codable, CaseIterable, Hashable, Identifiable {
         case .food: String(localized: "category.food")
         case .utilities: String(localized: "category.utilities")
         case .entertainment: String(localized: "category.entertainment")
+        case .healthAndBeauty: String(localized: "category.health_and_beauty")
         case .misc: String(localized: "category.misc")
         }
     }

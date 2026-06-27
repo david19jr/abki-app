@@ -412,6 +412,20 @@ private struct AssistantNLPEngine {
             "vuelo/hotel", "vuelo", "voo/hotel", "voo",
         ],
         .leisureMiscellaneous: ["leisure misc", "leisure miscellaneous", "fun misc"],
+        .lifeInsurance: [
+            "life insurance", "life policy", "seguro de vida", "seguro de vida",
+        ],
+        .healthInsurance: [
+            "health insurance", "medical insurance", "health plan", "health coverage",
+            "seguro de salud", "seguro médico", "seguro medico", "plano de saúde", "plano de saude",
+        ],
+        .medicalExpenses: [
+            "medical expenses", "medical expense", "doctor", "hospital", "copay", "co-pay",
+            "gastos médicos", "gastos medicos", "despesas médicas", "despesas medicas",
+        ],
+        .supplements: [
+            "supplements", "vitamins", "suplementos", "vitaminas",
+        ],
         .emergencyCash: ["emergency cash", "efectivo de emergencia", "dinheiro de emergência"],
         .oneOffGift: ["one-off gift", "one-off gifts", "one off gift", "one off gifts", "gift", "regalo", "presente"],
         .donation: ["donation", "donate", "charity", "charitable", "donación", "donacion", "doação", "doacao"],
