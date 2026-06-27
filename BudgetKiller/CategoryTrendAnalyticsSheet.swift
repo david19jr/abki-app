@@ -6,6 +6,13 @@
 import SwiftUI
 import Charts
 
+// MARK: - Chart view mode
+
+enum CategoryTrendChartViewMode {
+    case current
+    case cumulative
+}
+
 // MARK: - Trend focus
 
 enum CategoryTrendFocus: Hashable, Identifiable {
@@ -110,6 +117,65 @@ private enum ExpenseTrendAggregator {
                         amount: plottedAmount
                     )
                 )
+            }
+        }
+
+        return sums.sorted {
+            $0.monthStart == $1.monthStart
+                ? $0.category.rawValue < $1.category.rawValue
+                : $0.monthStart < $1.monthStart
+        }
+    }
+
+    static func buildCumulativeSeries(
+        from streams: [ExpenseStream],
+        throughMonth: Date,
+        calendar: Calendar = .current
+    ) -> [ExpenseMonthlySum] {
+        guard let endMonth = monthStart(for: throughMonth, calendar: calendar),
+              let windowAnchor = calendar.date(byAdding: .month, value: -historyWindowMonths, to: endMonth),
+              let matrixStart = monthStart(for: windowAnchor, calendar: calendar)
+        else {
+            return []
+        }
+
+        var sums: [ExpenseMonthlySum] = []
+
+        for category in ExpenseCategory.allCases {
+            let categoryStreams = streams.filter { $0.mainCategory == category }
+            guard let categoryStart = categoryStreams.map(\.startDate).min(),
+                  let categoryMonthStart = monthStart(for: categoryStart, calendar: calendar)
+            else {
+                continue
+            }
+
+            var monthCursor = matrixStart
+            while monthCursor <= endMonth {
+                guard let normalizedMonth = monthStart(for: monthCursor, calendar: calendar) else { break }
+
+                var cumulativeTotal = 0.0
+                var accumulationCursor = categoryMonthStart
+                while accumulationCursor <= normalizedMonth {
+                    cumulativeTotal += monthSpend(
+                        streams: categoryStreams,
+                        month: accumulationCursor,
+                        calendar: calendar
+                    )
+                    guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: accumulationCursor) else { break }
+                    accumulationCursor = nextMonth
+                }
+
+                sums.append(
+                    ExpenseMonthlySum(
+                        id: "\(category.rawValue)-cumulative-\(normalizedMonth.timeIntervalSince1970)",
+                        category: category,
+                        monthStart: normalizedMonth,
+                        amount: cumulativeTotal
+                    )
+                )
+
+                guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: normalizedMonth) else { break }
+                monthCursor = nextMonth
             }
         }
 
@@ -247,17 +313,27 @@ struct CategoryTrendAnalyticsSheet: View {
     let revenueStreams: [RevenueStream]
     let userSettings: UserProfileSettings
     let throughMonth: Date
+    let chartViewMode: CategoryTrendChartViewMode
 
     @State private var isComparisonEnabled = false
 
     private var calendar: Calendar { Calendar.current }
 
     private var masterExpenseSums: [ExpenseMonthlySum] {
-        ExpenseTrendAggregator.buildMasterSeries(
-            from: expenseStreams,
-            throughMonth: throughMonth,
-            calendar: calendar
-        )
+        switch chartViewMode {
+        case .current:
+            return ExpenseTrendAggregator.buildMasterSeries(
+                from: expenseStreams,
+                throughMonth: throughMonth,
+                calendar: calendar
+            )
+        case .cumulative:
+            return ExpenseTrendAggregator.buildCumulativeSeries(
+                from: expenseStreams,
+                throughMonth: throughMonth,
+                calendar: calendar
+            )
+        }
     }
 
     private var masterRevenueSums: [RevenueMonthlySum] {
@@ -352,13 +428,15 @@ struct CategoryTrendAnalyticsSheet: View {
         expenseStreams: [ExpenseStream],
         revenueStreams: [RevenueStream] = [],
         userSettings: UserProfileSettings,
-        throughMonth: Date
+        throughMonth: Date,
+        chartViewMode: CategoryTrendChartViewMode = .current
     ) {
         self.focus = .expense(highlightedCategory)
         self.expenseStreams = expenseStreams
         self.revenueStreams = revenueStreams
         self.userSettings = userSettings
         self.throughMonth = throughMonth
+        self.chartViewMode = chartViewMode
     }
 
     init(
@@ -366,13 +444,15 @@ struct CategoryTrendAnalyticsSheet: View {
         expenseStreams: [ExpenseStream] = [],
         revenueStreams: [RevenueStream],
         userSettings: UserProfileSettings,
-        throughMonth: Date
+        throughMonth: Date,
+        chartViewMode: CategoryTrendChartViewMode = .current
     ) {
         self.focus = .revenue(highlightedRevenueSource)
         self.expenseStreams = expenseStreams
         self.revenueStreams = revenueStreams
         self.userSettings = userSettings
         self.throughMonth = throughMonth
+        self.chartViewMode = chartViewMode
     }
 
     var body: some View {
@@ -431,6 +511,9 @@ struct CategoryTrendAnalyticsSheet: View {
     private var headerTitle: String {
         switch focus {
         case .expense:
+            if chartViewMode == .cumulative {
+                return "Cumulative Spending Trajectory"
+            }
             return "Historical Spending Trend"
         case .revenue:
             return "Historical Revenue Trend"
@@ -440,6 +523,12 @@ struct CategoryTrendAnalyticsSheet: View {
     private var headerSubtitle: String {
         switch focus {
         case .expense:
+            if chartViewMode == .cumulative {
+                if isComparisonEnabled {
+                    return "Compare category trajectories as an ever-increasing running total through each month on the timeline."
+                }
+                return "Focused cumulative trajectory for the selected category — each point stacks spend from first activity through that month."
+            }
             if isComparisonEnabled {
                 return "Compare every expense category side-by-side with the selected category highlighted in its native color."
             }

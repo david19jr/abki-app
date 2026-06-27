@@ -770,7 +770,8 @@ private struct SecureAnalyticsDashboard: View {
                         expenseStreams: expenseStreams,
                         revenueStreams: revenueStreams,
                         userSettings: userSettings,
-                        throughMonth: selectedMonthDate
+                        throughMonth: selectedMonthDate,
+                        chartViewMode: expenseScope == .accumulatedTotal ? .cumulative : .current
                     )
                 case .revenue(let source):
                     CategoryTrendAnalyticsSheet(
