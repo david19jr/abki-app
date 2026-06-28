@@ -18,7 +18,6 @@ struct SetupView: View {
     @State private var subscriptionColorCycleStep: Int? = nil
     @State private var isCashStatusUnlocked: Bool = false
     @State private var isEvaluatingBiometrics: Bool = false
-    @State private var cashStatusSnapshot: CashStatusSnapshot?
     @State private var expenseBreakdownScope: ExpenseBreakdownScope = .thisMonth
     @State private var showingLanguageAlert: Bool = false
 
@@ -190,15 +189,13 @@ struct SetupView: View {
                     userSettings: userSettings,
                     isUnlocked: isCashStatusUnlocked,
                     isAuthenticating: isEvaluatingBiometrics,
-                    snapshot: cashStatusSnapshot,
                     savingsGoalPercentage: $userSettings.monthlySavingsGoalPercentage,
                     expenseScope: $expenseBreakdownScope,
                     categoryTotals: expenseCategoryTotals,
                     expenseStreams: expenseStreams,
                     revenueStreams: revenueStreams,
                     selectedMonthDate: selectedMonthDate,
-                    onTapAuthenticate: { authenticateForCashStatus() },
-                    onSavingsChange: { refreshSecureAnalyticsIfUnlocked() }
+                    onTapAuthenticate: { authenticateForCashStatus() }
                 )
             }
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
@@ -206,7 +203,6 @@ struct SetupView: View {
             .listRowSeparator(.hidden)
             .onDisappear {
                 isCashStatusUnlocked = false
-                cashStatusSnapshot = nil
                 expenseBreakdownScope = .thisMonth
             }
             
@@ -473,7 +469,6 @@ struct SetupView: View {
 
         if isCashStatusUnlocked {
             isCashStatusUnlocked = false
-            cashStatusSnapshot = nil
             return
         }
 
@@ -498,21 +493,9 @@ struct SetupView: View {
                 isCashStatusUnlocked = success
                 if success {
                     HapticFeedbackEngine.triggerSuccessDoublePulse(enabled: userSettings.isHapticFeedbackEnabled)
-                    refreshSecureAnalyticsIfUnlocked()
-                } else {
-                    cashStatusSnapshot = nil
                 }
             }
         }
-    }
-
-    private func refreshSecureAnalyticsIfUnlocked() {
-        guard isCashStatusUnlocked else { return }
-        cashStatusSnapshot = CashStatusMathEngine.calculate(
-            revenues: revenueStreams,
-            expenses: expenseStreams,
-            savingsGoalPercentage: userSettings.monthlySavingsGoalPercentage
-        )
     }
 
     private func persistCanonicalCurrencySelectionIfNeeded() {
@@ -566,10 +549,23 @@ private struct BudgetTrafficStyle {
 }
 
 private enum CashStatusChartMode: String, CaseIterable, Identifiable {
-    case cashAllocation = "Cash Allocation"
-    case incomeTypes = "Income Types"
+    case currentFlow
+    case incomeType
+    case ytdReserve
 
     var id: String { rawValue }
+
+    var localizedTitle: LocalizedStringKey {
+        switch self {
+        case .currentFlow: "cash_status.current_flow"
+        case .incomeType: "cash_status.income_type"
+        case .ytdReserve: "cash_status.ytd_reserve"
+        }
+    }
+
+    var isPrivacyProtected: Bool {
+        self == .ytdReserve
+    }
 }
 
 private enum TrendAnalyticsSelection: Identifiable {
@@ -618,7 +614,6 @@ private struct SecureAnalyticsDashboard: View {
     @Bindable var userSettings: UserProfileSettings
     let isUnlocked: Bool
     let isAuthenticating: Bool
-    let snapshot: CashStatusSnapshot?
     @Binding var savingsGoalPercentage: Double
     @Binding var expenseScope: ExpenseBreakdownScope
     let categoryTotals: [ExpenseCategoryTotal]
@@ -626,14 +621,32 @@ private struct SecureAnalyticsDashboard: View {
     let revenueStreams: [RevenueStream]
     let selectedMonthDate: Date
     let onTapAuthenticate: () -> Void
-    let onSavingsChange: () -> Void
 
     @State private var showingBudgetTargetsSheet = false
     @State private var selectedTrend: TrendAnalyticsSelection?
-    @State private var cashStatusChartMode: CashStatusChartMode = .cashAllocation
+    @State private var cashStatusChartMode: CashStatusChartMode = .currentFlow
 
     private let statusCapsuleWidth: CGFloat = 130
     private let lockedCardMinHeight: CGFloat = 132
+    private let cashStatusPickerMinHeight: CGFloat = 32
+
+    private var currentFlowSnapshot: CashStatusSnapshot {
+        CashStatusMathEngine.currentMonthFlow(
+            revenues: revenueStreams,
+            expenses: expenseStreams,
+            savingsGoalPercentage: savingsGoalPercentage,
+            targetMonth: selectedMonthDate
+        )
+    }
+
+    private var ytdReserveSnapshot: CashStatusSnapshot {
+        CashStatusMathEngine.ytdReserve(
+            revenues: revenueStreams,
+            expenses: expenseStreams,
+            savingsGoalPercentage: savingsGoalPercentage,
+            throughMonth: selectedMonthDate
+        )
+    }
 
     private var isFutureTimelineMonth: Bool {
         let calendar = Calendar.current
@@ -791,8 +804,8 @@ private struct SecureAnalyticsDashboard: View {
     @ViewBuilder
     private var dashboardContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if isUnlocked, let snapshot {
-                cashStatusSection(snapshot: snapshot)
+            if isUnlocked {
+                cashStatusSection
 
                 Divider().padding(.vertical, 4)
 
@@ -824,7 +837,7 @@ private struct SecureAnalyticsDashboard: View {
     }
 
     @ViewBuilder
-    private func cashStatusSection(snapshot: CashStatusSnapshot) -> some View {
+    private var cashStatusSection: some View {
         HStack {
             Image(systemName: "lock.shield.fill")
                 .foregroundColor(.green)
@@ -836,25 +849,53 @@ private struct SecureAnalyticsDashboard: View {
                 .foregroundColor(.green)
         }
 
+        cashStatusChartPicker
+
+        switch cashStatusChartMode {
+        case .currentFlow:
+            allocationDonutContent(snapshot: currentFlowSnapshot)
+        case .incomeType:
+            incomeTypesContent
+        case .ytdReserve:
+            ytdReserveContent
+        }
+    }
+
+    private var cashStatusChartPicker: some View {
         Picker("Cash Status View", selection: $cashStatusChartMode) {
             ForEach(CashStatusChartMode.allCases) { mode in
-                Text(mode.rawValue).tag(mode)
+                Text(mode.localizedTitle).tag(mode)
             }
         }
         .pickerStyle(.segmented)
+        .frame(maxWidth: .infinity, minHeight: cashStatusPickerMinHeight, alignment: .center)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
         .onChange(of: cashStatusChartMode) { _, _ in
             HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
-        }
-
-        if cashStatusChartMode == .cashAllocation {
-            cashAllocationContent(snapshot: snapshot)
-        } else {
-            incomeTypesContent
         }
     }
 
     @ViewBuilder
-    private func cashAllocationContent(snapshot: CashStatusSnapshot) -> some View {
+    private var ytdReserveContent: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.fill")
+                .font(.caption2)
+                .foregroundColor(.green)
+            Text("cash_status.ytd_privacy_caption")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 2)
+
+        allocationDonutContent(snapshot: ytdReserveSnapshot)
+    }
+
+    @ViewBuilder
+    private func allocationDonutContent(snapshot: CashStatusSnapshot) -> some View {
         let slices = cashChartSlices(from: snapshot)
 
         if slices.isEmpty {
@@ -959,9 +1000,6 @@ private struct SecureAnalyticsDashboard: View {
 
             Slider(value: $savingsGoalPercentage, in: 0.0...0.50, step: 0.05)
                 .tint(.green)
-                .onChange(of: savingsGoalPercentage) { _, _ in
-                    onSavingsChange()
-                }
 
             Toggle(isOn: $userSettings.isAdvancedSavingsEnabled) {
                 Text("Advanced Savings")

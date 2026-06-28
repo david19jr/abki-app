@@ -404,9 +404,85 @@ struct CashStatusSnapshot: Equatable {
     let totalLiquidCash: Double
     let accumulatedTaxReserves: Double
     let accumulatedSavings: Double
+
+    static let zero = CashStatusSnapshot(
+        totalLiquidCash: 0,
+        accumulatedTaxReserves: 0,
+        accumulatedSavings: 0
+    )
 }
 
 struct CashStatusMathEngine {
+    /// Isolated net-surplus split for a single timeline month (Tax, Savings, Spendable).
+    static func currentMonthFlow(
+        revenues: [RevenueStream],
+        expenses: [ExpenseStream],
+        savingsGoalPercentage: Double,
+        targetMonth: Date,
+        calendar: Calendar = .current
+    ) -> CashStatusSnapshot {
+        guard let monthStart = calendar.date(
+            from: calendar.dateComponents([.year, .month], from: targetMonth)
+        ) else {
+            return .zero
+        }
+
+        return monthAllocationSnapshot(
+            revenues: revenues,
+            expenses: expenses,
+            savingsGoalPercentage: savingsGoalPercentage,
+            targetMonth: monthStart,
+            calendar: calendar
+        )
+    }
+
+    /// Year-to-date compound reserve mirror from January through the selected timeline month.
+    static func ytdReserve(
+        revenues: [RevenueStream],
+        expenses: [ExpenseStream],
+        savingsGoalPercentage: Double,
+        throughMonth: Date,
+        calendar: Calendar = .current
+    ) -> CashStatusSnapshot {
+        let year = calendar.component(.year, from: throughMonth)
+        guard
+            let yearStart = calendar.date(from: DateComponents(year: year, month: 1)),
+            let throughMonthStart = calendar.date(
+                from: calendar.dateComponents([.year, .month], from: throughMonth)
+            )
+        else {
+            return .zero
+        }
+
+        var accumulatedTaxReserves = 0.0
+        var accumulatedSavings = 0.0
+        var totalLiquidCash = 0.0
+
+        var monthCursor = yearStart
+        while monthCursor <= throughMonthStart {
+            let monthSnapshot = monthAllocationSnapshot(
+                revenues: revenues,
+                expenses: expenses,
+                savingsGoalPercentage: savingsGoalPercentage,
+                targetMonth: monthCursor,
+                calendar: calendar
+            )
+
+            accumulatedTaxReserves += monthSnapshot.accumulatedTaxReserves
+            accumulatedSavings += monthSnapshot.accumulatedSavings
+            totalLiquidCash += monthSnapshot.totalLiquidCash
+
+            guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: monthCursor) else { break }
+            monthCursor = nextMonth
+        }
+
+        return CashStatusSnapshot(
+            totalLiquidCash: totalLiquidCash,
+            accumulatedTaxReserves: accumulatedTaxReserves,
+            accumulatedSavings: accumulatedSavings
+        )
+    }
+
     static func calculate(
         revenues: [RevenueStream],
         expenses: [ExpenseStream],
@@ -419,21 +495,13 @@ struct CashStatusMathEngine {
             expenses: expenses,
             calendar: calendar
         ) else {
-            return CashStatusSnapshot(
-                totalLiquidCash: 0,
-                accumulatedTaxReserves: 0,
-                accumulatedSavings: 0
-            )
+            return .zero
         }
 
         guard let rangeEnd = calendar.date(
             from: calendar.dateComponents([.year, .month], from: asOf)
         ) else {
-            return CashStatusSnapshot(
-                totalLiquidCash: 0,
-                accumulatedTaxReserves: 0,
-                accumulatedSavings: 0
-            )
+            return .zero
         }
 
         var accumulatedTaxReserves = 0.0
@@ -442,45 +510,17 @@ struct CashStatusMathEngine {
 
         var monthCursor = rangeStart
         while monthCursor <= rangeEnd {
-            var monthGrossRevenue = 0.0
-            var monthTax = 0.0
-            var monthExpenses = 0.0
+            let monthSnapshot = monthAllocationSnapshot(
+                revenues: revenues,
+                expenses: expenses,
+                savingsGoalPercentage: savingsGoalPercentage,
+                targetMonth: monthCursor,
+                calendar: calendar
+            )
 
-            for revenue in revenues {
-                let occurrences = FinancialTimelineHelper.occurrencesInMonth(
-                    startDate: revenue.startDate,
-                    endDate: revenue.endDate,
-                    cadence: revenue.cadence,
-                    frequency: revenue.frequency,
-                    targetMonth: monthCursor
-                )
-                guard occurrences > 0 else { continue }
-
-                monthGrossRevenue += revenue.grossAmount * Double(occurrences)
-                if revenue.isTaxed {
-                    monthTax += revenue.grossAmount * revenue.taxPercentage * Double(occurrences)
-                }
-            }
-
-            for expense in expenses {
-                let occurrences = FinancialTimelineHelper.occurrencesInMonth(
-                    startDate: expense.startDate,
-                    endDate: expense.endDate,
-                    cadence: expense.cadence,
-                    frequency: expense.frequency,
-                    targetMonth: monthCursor
-                )
-                guard occurrences > 0 else { continue }
-
-                monthExpenses += expense.amount * Double(occurrences)
-            }
-
-            let monthNet = monthGrossRevenue - monthTax - monthExpenses
-            let monthSavings = max(0, monthNet) * savingsGoalPercentage
-
-            accumulatedTaxReserves += monthTax
-            accumulatedSavings += monthSavings
-            totalLiquidCash += monthNet - monthSavings
+            accumulatedTaxReserves += monthSnapshot.accumulatedTaxReserves
+            accumulatedSavings += monthSnapshot.accumulatedSavings
+            totalLiquidCash += monthSnapshot.totalLiquidCash
 
             guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: monthCursor) else { break }
             monthCursor = nextMonth
@@ -513,6 +553,58 @@ struct CashStatusMathEngine {
             savingsGoalPercentage: savingsGoalPercentage,
             asOf: priorMonthEnd
         ).totalLiquidCash
+    }
+
+    private static func monthAllocationSnapshot(
+        revenues: [RevenueStream],
+        expenses: [ExpenseStream],
+        savingsGoalPercentage: Double,
+        targetMonth: Date,
+        calendar: Calendar
+    ) -> CashStatusSnapshot {
+        var monthGrossRevenue = 0.0
+        var monthTax = 0.0
+        var monthExpenses = 0.0
+
+        for revenue in revenues {
+            let occurrences = FinancialTimelineHelper.occurrencesInMonth(
+                startDate: revenue.startDate,
+                endDate: revenue.endDate,
+                cadence: revenue.cadence,
+                frequency: revenue.frequency,
+                targetMonth: targetMonth,
+                calendar: calendar
+            )
+            guard occurrences > 0 else { continue }
+
+            monthGrossRevenue += revenue.grossAmount * Double(occurrences)
+            if revenue.isTaxed {
+                monthTax += revenue.grossAmount * revenue.taxPercentage * Double(occurrences)
+            }
+        }
+
+        for expense in expenses {
+            let occurrences = FinancialTimelineHelper.occurrencesInMonth(
+                startDate: expense.startDate,
+                endDate: expense.endDate,
+                cadence: expense.cadence,
+                frequency: expense.frequency,
+                targetMonth: targetMonth,
+                calendar: calendar
+            )
+            guard occurrences > 0 else { continue }
+
+            monthExpenses += expense.amount * Double(occurrences)
+        }
+
+        let monthNet = monthGrossRevenue - monthTax - monthExpenses
+        let monthSavings = max(0, monthNet) * savingsGoalPercentage
+
+        return CashStatusSnapshot(
+            totalLiquidCash: monthNet - monthSavings,
+            accumulatedTaxReserves: monthTax,
+            accumulatedSavings: monthSavings
+        )
     }
 
     private static func earliestActiveMonth(
