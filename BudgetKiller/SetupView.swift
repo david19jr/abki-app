@@ -2112,6 +2112,7 @@ struct OnboardingCarouselView: View {
     private static let onboardingDescriptionFont = Font.system(.body, design: .rounded).bold()
     private static let onboardingEasterEggFont = Font.system(.footnote, design: .rounded).bold()
     private static let floatingCardCornerRadius: CGFloat = 28
+    private static let onboardingDescriptionMaxWidth: CGFloat = 310
     private static let onboardingImageHorizontalInset: CGFloat = 20
 
     private static let pages: [OnboardingCarouselPage] = [
@@ -2184,8 +2185,14 @@ struct OnboardingCarouselView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
-        .liquidGlassCard()
+        .background {
+            RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous)
+                .fill(Color(.systemGroupedBackground))
+        }
+        .background {
+            RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous)
+                .fill(.ultraThinMaterial)
+        }
         .clipShape(RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous)
@@ -2202,13 +2209,7 @@ struct OnboardingCarouselView: View {
 
             onboardingImage(named: page.imageName)
 
-            Text(page.bodyText)
-                .font(Self.onboardingDescriptionFont)
-                .foregroundColor(.primary)
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 24)
+            onboardingDescriptionText(page.bodyText)
 
             Spacer(minLength: 16)
         }
@@ -2241,8 +2242,10 @@ struct OnboardingCarouselView: View {
                     .font(Self.onboardingEasterEggFont)
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.center)
-                    .lineSpacing(3)
+                    .lineSpacing(4)
+                    .frame(maxWidth: Self.onboardingDescriptionMaxWidth)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
                     .padding(.top, 4)
             }
             .padding(.horizontal, 16)
@@ -2286,6 +2289,17 @@ struct OnboardingCarouselView: View {
         }
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func onboardingDescriptionText(_ text: String) -> some View {
+        Text(text)
+            .font(Self.onboardingDescriptionFont)
+            .foregroundColor(.primary)
+            .multilineTextAlignment(.center)
+            .lineSpacing(4)
+            .frame(maxWidth: Self.onboardingDescriptionMaxWidth)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
     }
 
     private var onboardingCloseButton: some View {
