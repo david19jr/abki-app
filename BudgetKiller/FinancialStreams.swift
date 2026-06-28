@@ -702,6 +702,7 @@ struct RevenueBreakdownMathEngine {
         var totals: [RevenueSourceType: Double] = [:]
 
         for revenue in revenues {
+            guard revenue.sourceType.analyticsTransactionKind == .income else { continue }
             let occurrences = FinancialTimelineHelper.occurrencesInMonth(
                 startDate: revenue.startDate,
                 endDate: revenue.endDate,
@@ -721,6 +722,49 @@ struct RevenueBreakdownMathEngine {
 }
 
 // MARK: - Category Historical Trend Engine
+
+enum FinancialTrendSeriesEngine {
+    static func eligibleRevenueStreams(
+        for source: RevenueSourceType,
+        in streams: [RevenueStream]
+    ) -> [RevenueStream] {
+        streams.filter { stream in
+            guard stream.sourceType == source else { return false }
+            guard source.analyticsTransactionKind == .income else { return false }
+            guard !matchesRentPayoutDescriptor(in: stream.name) else { return false }
+            if source == .realEstate {
+                return stream.sourceType.ledgerDescriptor == FinancialRentLedgerDescriptor.rentalIncome
+            }
+            return true
+        }
+    }
+
+    static func eligibleExpenseStreams(
+        for category: ExpenseCategory,
+        in streams: [ExpenseStream],
+        subCategory: ExpenseSubCategory? = nil
+    ) -> [ExpenseStream] {
+        streams.filter { stream in
+            guard stream.mainCategory == category else { return false }
+            guard stream.mainCategory.analyticsTransactionKind == .expense else { return false }
+            guard !matchesRentalIncomeDescriptor(in: stream.subCategory) else { return false }
+            if let subCategory {
+                return ExpenseSubCategory.resolve(stored: stream.subCategory, in: category) == subCategory
+            }
+            return true
+        }
+    }
+
+    private static func matchesRentPayoutDescriptor(in storedSubCategory: String) -> Bool {
+        storedSubCategory == FinancialRentLedgerDescriptor.rentPayout
+            || storedSubCategory == ExpenseSubCategory.rentPayout.rawValue
+    }
+
+    private static func matchesRentalIncomeDescriptor(in storedSubCategory: String) -> Bool {
+        storedSubCategory == FinancialRentLedgerDescriptor.rentalIncome
+            || storedSubCategory == FinancialRentLedgerDescriptor.legacyRentalIncome
+    }
+}
 
 enum TrendSeriesKind: Hashable, Identifiable {
     case expense(ExpenseCategory)
@@ -937,7 +981,7 @@ struct CategoryTrendMathEngine {
         expenses: [ExpenseStream],
         calendar: Calendar = .current
     ) -> Date? {
-        let categoryExpenses = expenses.filter { $0.mainCategory == category }
+        let categoryExpenses = FinancialTrendSeriesEngine.eligibleExpenseStreams(for: category, in: expenses)
         guard let earliest = categoryExpenses.map(\.startDate).min() else { return nil }
         return monthStart(for: earliest, calendar: calendar)
     }
@@ -947,7 +991,7 @@ struct CategoryTrendMathEngine {
         revenues: [RevenueStream],
         calendar: Calendar = .current
     ) -> Date? {
-        let sourceRevenues = revenues.filter { $0.sourceType == source }
+        let sourceRevenues = FinancialTrendSeriesEngine.eligibleRevenueStreams(for: source, in: revenues)
         guard let earliest = sourceRevenues.map(\.startDate).min() else { return nil }
         return monthStart(for: earliest, calendar: calendar)
     }
@@ -958,8 +1002,7 @@ struct CategoryTrendMathEngine {
         expenses: [ExpenseStream],
         calendar: Calendar = .current
     ) -> Double {
-        expenses
-            .filter { $0.mainCategory == category }
+        FinancialTrendSeriesEngine.eligibleExpenseStreams(for: category, in: expenses)
             .reduce(0) { total, expense in
                 let hits = FinancialTimelineHelper.occurrencesInMonth(
                     startDate: expense.startDate,
@@ -979,8 +1022,7 @@ struct CategoryTrendMathEngine {
         revenues: [RevenueStream],
         calendar: Calendar = .current
     ) -> Double {
-        revenues
-            .filter { $0.sourceType == source }
+        FinancialTrendSeriesEngine.eligibleRevenueStreams(for: source, in: revenues)
             .reduce(0) { total, revenue in
                 let hits = FinancialTimelineHelper.occurrencesInMonth(
                     startDate: revenue.startDate,

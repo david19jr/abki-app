@@ -362,7 +362,7 @@ private struct AssistantNLPEngine {
     ]
 
     private static let subCategoryAliases: [ExpenseSubCategory: [String]] = [
-        .rentPayout: ["rent payout", "rent"],
+        .rentPayout: ["rent payout", "pay rent", "rent payment"],
         .homeRepair: ["home repair", "home fix", "house repair"],
         .mortgage: ["mortgage"],
         .propertyTax: ["property tax"],
@@ -450,7 +450,10 @@ private struct AssistantNLPEngine {
     private static let revenueSourceAliases: [RevenueSourceType: [String]] = [
         .salary: ["salary", "primary salary", "paycheck", "wage", "wages", "salario", "salário"],
         .freelance: ["freelance", "freelance project", "project payout", "contract", "contrato"],
-        .realEstate: ["real estate", "real estate rent", "rent income", "rent payout income", "renta inmobiliaria", "aluguel imobiliario", "aluguel imobiliário"],
+        .realEstate: [
+            "real estate", "real estate rent", "rental income", "rent income",
+            "renta inmobiliaria", "aluguel imobiliario", "aluguel imobiliário",
+        ],
         .dividends: ["dividend", "dividends", "dividend cash", "dividendo", "dividendos"],
         .misc: ["miscellaneous income", "misc income", "miscelaneo", "miscelâneo", "diversos"],
     ]

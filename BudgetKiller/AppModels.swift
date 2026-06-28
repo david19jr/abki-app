@@ -59,7 +59,7 @@ enum RevenueSourceType: String, Codable, CaseIterable, Hashable, Identifiable {
     var id: String { rawValue }
     case salary = "Primary Salary"
     case freelance = "Freelance Project"
-    case realEstate = "Real Estate Rent"
+    case realEstate = "Rental Income"
     case dividends = "Dividend Cash"
     case misc = "Miscellaneous"
 
@@ -72,6 +72,42 @@ enum RevenueSourceType: String, Codable, CaseIterable, Hashable, Identifiable {
         case .misc: String(localized: "revenue.misc")
         }
     }
+
+    var analyticsTransactionKind: FinancialAnalyticsTransactionKind { .income }
+
+    var ledgerDescriptor: String { rawValue }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let stored = try container.decode(String.self)
+        self = Self.resolve(stored: stored)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    static func resolve(stored: String) -> RevenueSourceType {
+        switch stored {
+        case FinancialRentLedgerDescriptor.rentalIncome,
+             FinancialRentLedgerDescriptor.legacyRentalIncome:
+            return .realEstate
+        default:
+            return RevenueSourceType(rawValue: stored) ?? .misc
+        }
+    }
+}
+
+enum FinancialAnalyticsTransactionKind: String, Hashable {
+    case income
+    case expense
+}
+
+enum FinancialRentLedgerDescriptor {
+    static let rentalIncome = "Rental Income"
+    static let rentPayout = "Rent Payout"
+    static let legacyRentalIncome = "Real Estate Rent"
 }
 
 enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
@@ -113,6 +149,10 @@ enum ExpenseSubCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case customMisc = "Custom"
 
     var id: Self { self }
+
+    var analyticsTransactionKind: FinancialAnalyticsTransactionKind { .expense }
+
+    var ledgerDescriptor: String { rawValue }
 
     var localizedTitle: String {
         switch self {
@@ -227,6 +267,8 @@ enum ExpenseCategory: String, Codable, CaseIterable, Hashable, Identifiable {
     case misc = "Miscellaneous"
 
     var id: Self { self }
+
+    var analyticsTransactionKind: FinancialAnalyticsTransactionKind { .expense }
 
     var localizedTitle: String {
         switch self {

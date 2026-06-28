@@ -3326,19 +3326,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Real Estate Rent"
+            "value" : "Rental Income"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alquiler Inmobiliario"
+            "value" : "Ingreso por Alquiler"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aluguel Imobiliário"
+            "value" : "Renda de Aluguel"
           }
         }
       }

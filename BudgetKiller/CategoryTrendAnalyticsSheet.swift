@@ -42,6 +42,7 @@ enum CategoryTrendFocus: Hashable, Identifiable {
 
 private struct ExpenseMonthlySum: Identifiable, Hashable {
     let id: String
+    let transactionKind: FinancialAnalyticsTransactionKind
     let category: ExpenseCategory
     let monthStart: Date
     let amount: Double
@@ -49,6 +50,7 @@ private struct ExpenseMonthlySum: Identifiable, Hashable {
 
 private struct RevenueMonthlySum: Identifiable, Hashable {
     let id: String
+    let transactionKind: FinancialAnalyticsTransactionKind
     let source: RevenueSourceType
     let monthStart: Date
     let amount: Double
@@ -74,7 +76,10 @@ private enum ExpenseTrendAggregator {
         var sums: [ExpenseMonthlySum] = []
 
         for category in ExpenseCategory.allCases {
-            let categoryStreams = streams.filter { $0.mainCategory == category }
+            let categoryStreams = FinancialTrendSeriesEngine.eligibleExpenseStreams(
+                for: category,
+                in: streams
+            )
             var rawMonths: [(monthStart: Date, amount: Double, hasEntries: Bool)] = []
 
             var monthCursor = matrixStart
@@ -112,6 +117,7 @@ private enum ExpenseTrendAggregator {
                 sums.append(
                     ExpenseMonthlySum(
                         id: "\(category.rawValue)-\(rawMonth.monthStart.timeIntervalSince1970)",
+                        transactionKind: .expense,
                         category: category,
                         monthStart: rawMonth.monthStart,
                         amount: plottedAmount
@@ -142,7 +148,10 @@ private enum ExpenseTrendAggregator {
         var sums: [ExpenseMonthlySum] = []
 
         for category in ExpenseCategory.allCases {
-            let categoryStreams = streams.filter { $0.mainCategory == category }
+            let categoryStreams = FinancialTrendSeriesEngine.eligibleExpenseStreams(
+                for: category,
+                in: streams
+            )
             guard let categoryStart = categoryStreams.map(\.startDate).min(),
                   let categoryMonthStart = monthStart(for: categoryStart, calendar: calendar)
             else {
@@ -168,6 +177,7 @@ private enum ExpenseTrendAggregator {
                 sums.append(
                     ExpenseMonthlySum(
                         id: "\(category.rawValue)-cumulative-\(normalizedMonth.timeIntervalSince1970)",
+                        transactionKind: .expense,
                         category: category,
                         monthStart: normalizedMonth,
                         amount: cumulativeTotal
@@ -192,6 +202,10 @@ private enum ExpenseTrendAggregator {
         calendar: Calendar
     ) -> Double {
         streams.reduce(into: 0.0) { total, stream in
+            guard stream.mainCategory.analyticsTransactionKind == .expense else { return }
+            guard stream.subCategory != FinancialRentLedgerDescriptor.rentalIncome else { return }
+            guard stream.subCategory != FinancialRentLedgerDescriptor.legacyRentalIncome else { return }
+
             let hits = FinancialTimelineHelper.occurrencesInMonth(
                 startDate: stream.startDate,
                 endDate: stream.endDate,
@@ -227,7 +241,10 @@ private enum RevenueTrendAggregator {
         var sums: [RevenueMonthlySum] = []
 
         for source in RevenueSourceType.allCases {
-            let sourceStreams = streams.filter { $0.sourceType == source }
+            let sourceStreams = FinancialTrendSeriesEngine.eligibleRevenueStreams(
+                for: source,
+                in: streams
+            )
             var rawMonths: [(monthStart: Date, amount: Double, hasEntries: Bool)] = []
 
             var monthCursor = matrixStart
@@ -265,6 +282,7 @@ private enum RevenueTrendAggregator {
                 sums.append(
                     RevenueMonthlySum(
                         id: "\(source.rawValue)-\(rawMonth.monthStart.timeIntervalSince1970)",
+                        transactionKind: .income,
                         source: source,
                         monthStart: rawMonth.monthStart,
                         amount: plottedAmount
@@ -286,6 +304,9 @@ private enum RevenueTrendAggregator {
         calendar: Calendar
     ) -> Double {
         streams.reduce(into: 0.0) { total, stream in
+            guard stream.sourceType.analyticsTransactionKind == .income else { return }
+            guard stream.name != FinancialRentLedgerDescriptor.rentPayout else { return }
+
             let hits = FinancialTimelineHelper.occurrencesInMonth(
                 startDate: stream.startDate,
                 endDate: stream.endDate,
@@ -345,19 +366,27 @@ struct CategoryTrendAnalyticsSheet: View {
     }
 
     private var chartExpenseSums: [ExpenseMonthlySum] {
-        if isComparisonEnabled { return masterExpenseSums }
-        if case .expense(let category) = focus {
-            return masterExpenseSums.filter { $0.category == category }
+        let expenseSums: [ExpenseMonthlySum]
+        if isComparisonEnabled {
+            expenseSums = masterExpenseSums
+        } else if case .expense(let category) = focus {
+            expenseSums = masterExpenseSums.filter { $0.category == category }
+        } else {
+            expenseSums = []
         }
-        return []
+        return expenseSums.filter { $0.transactionKind == .expense }
     }
 
     private var chartRevenueSums: [RevenueMonthlySum] {
-        if isComparisonEnabled { return masterRevenueSums }
-        if case .revenue(let source) = focus {
-            return masterRevenueSums.filter { $0.source == source }
+        let incomeSums: [RevenueMonthlySum]
+        if isComparisonEnabled {
+            incomeSums = masterRevenueSums
+        } else if case .revenue(let source) = focus {
+            incomeSums = masterRevenueSums.filter { $0.source == source }
+        } else {
+            incomeSums = []
         }
-        return []
+        return incomeSums.filter { $0.transactionKind == .income }
     }
 
     private var chartExpenseCategories: [ExpenseCategory] {
@@ -672,7 +701,7 @@ struct CategoryTrendAnalyticsSheet: View {
         let lineColor = resolvedExpenseLineColor(for: category)
         let lineWidth = resolvedExpenseLineWidth(for: category)
         let points = chartExpenseSums
-            .filter { $0.category == category }
+            .filter { $0.transactionKind == .expense && $0.category == category }
             .sorted { $0.monthStart < $1.monthStart }
         let seriesKey = category.rawValue
 
@@ -693,7 +722,7 @@ struct CategoryTrendAnalyticsSheet: View {
         let lineColor = resolvedRevenueLineColor(for: source)
         let lineWidth = resolvedRevenueLineWidth(for: source)
         let points = chartRevenueSums
-            .filter { $0.source == source }
+            .filter { $0.transactionKind == .income && $0.source == source }
             .sorted { $0.monthStart < $1.monthStart }
         let seriesKey = source.rawValue
 
