@@ -2175,10 +2175,10 @@ struct OnboardingCarouselView: View {
                     .tag(page.id)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .always))
-            .indexViewStyle(.page(backgroundDisplayMode: .always))
-            .tint(.primary)
+            .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            onboardingPageIndicator
 
             if isOnFinalOnboardingPage {
                 onboardingCloseButton
@@ -2208,6 +2208,22 @@ struct OnboardingCarouselView: View {
         }
         .shadow(color: Color.black.opacity(0.18), radius: 24, x: 0, y: 12)
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: isOnFinalOnboardingPage)
+    }
+
+    private var onboardingPageIndicator: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<Self.pages.count, id: \.self) { index in
+                Circle()
+                    .fill(
+                        index == currentPage
+                            ? Color.primary
+                            : Color.primary.opacity(0.25)
+                    )
+                    .frame(width: 5, height: 5)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder
