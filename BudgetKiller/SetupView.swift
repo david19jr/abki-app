@@ -951,10 +951,12 @@ private struct SecureAnalyticsDashboard: View {
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
         } else {
+            let donutInnerRadiusRatio = reserveCenterTotal == nil ? 0.58 : 0.76
+
             Chart(slices) { slice in
                 SectorMark(
                     angle: .value("Amount", slice.amount),
-                    innerRadius: .ratio(0.58),
+                    innerRadius: .ratio(donutInnerRadiusRatio),
                     angularInset: 1.5
                 )
                 .foregroundStyle(slice.color)
@@ -1198,16 +1200,17 @@ private struct SecureAnalyticsDashboard: View {
                 .font(.caption2.bold())
                 .foregroundColor(.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.4)
 
             Text(formatAmount(total))
                 .font(.caption2.bold())
                 .foregroundColor(.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.65)
+                .minimumScaleFactor(0.4)
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: 76)
+        .frame(maxWidth: 100)
+        .padding(.horizontal, 6)
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Reserve total \(formatAmount(total))")
