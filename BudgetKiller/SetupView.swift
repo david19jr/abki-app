@@ -838,36 +838,43 @@ private struct SecureAnalyticsDashboard: View {
 
     @ViewBuilder
     private var cashStatusSection: some View {
-        HStack {
-            Image(systemName: "lock.shield.fill")
-                .foregroundColor(.green)
-            Text("analytics.cash_status")
-                .font(.subheadline)
-                .fontWeight(.semibold)
-            Spacer()
-            Image(systemName: "checkmark.seal.fill")
-                .foregroundColor(.green)
-        }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "lock.shield.fill")
+                    .foregroundColor(.green)
+                Text("analytics.cash_status")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                Spacer()
+                Image(systemName: "checkmark.seal.fill")
+                    .foregroundColor(.green)
+            }
 
-        cashStatusChartPicker
+            cashStatusChartPicker
 
-        switch cashStatusChartMode {
-        case .currentFlow:
-            allocationDonutContent(snapshot: currentFlowSnapshot)
-        case .incomeType:
-            incomeTypesContent
-        case .ytdReserve:
-            ytdReserveContent
+            switch cashStatusChartMode {
+            case .currentFlow:
+                allocationDonutContent(snapshot: currentFlowSnapshot)
+            case .incomeType:
+                incomeTypesContent
+            case .ytdReserve:
+                ytdReserveContent
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var cashStatusChartPicker: some View {
         Picker("Cash Status View", selection: $cashStatusChartMode) {
             ForEach(CashStatusChartMode.allCases) { mode in
-                Text(mode.localizedTitle).tag(mode)
+                Text(mode.localizedTitle)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .tag(mode)
             }
         }
         .pickerStyle(.segmented)
+        .labelsHidden()
         .frame(maxWidth: .infinity, minHeight: cashStatusPickerMinHeight, alignment: .center)
         .fixedSize(horizontal: false, vertical: true)
         .layoutPriority(1)
@@ -878,20 +885,37 @@ private struct SecureAnalyticsDashboard: View {
 
     @ViewBuilder
     private var ytdReserveContent: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "lock.fill")
-                .font(.caption2)
-                .foregroundColor(.green)
+        reserveChartContextHeader
+
+        allocationDonutContent(snapshot: ytdReserveSnapshot)
+    }
+
+    private var reserveChartContextHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.fill")
+                    .font(.caption2)
+                    .foregroundColor(.green)
+
+                Text("cash_status.ytd_reserve")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+
+                if isFutureTimelineMonth {
+                    predictiveTrajectoryBadge
+                }
+
+                Spacer(minLength: 0)
+            }
+
             Text("cash_status.ytd_privacy_caption")
                 .font(.caption2)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 2)
-
-        allocationDonutContent(snapshot: ytdReserveSnapshot)
     }
 
     @ViewBuilder

@@ -448,19 +448,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Current Flow"
+            "value" : "Current"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Flujo Actual"
+            "value" : "Actual"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fluxo Atual"
+            "value" : "Atual"
           }
         }
       }
@@ -471,19 +471,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Income Type"
+            "value" : "Breakdown"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tipo de Ingreso"
+            "value" : "Desglose"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tipo de Renda"
+            "value" : "Detalhamento"
           }
         }
       }
@@ -494,19 +494,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "YTD Reserve"
+            "value" : "Reserve"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reserva YTD"
+            "value" : "Reserva"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reserva YTD"
+            "value" : "Reserva"
           }
         }
       }
