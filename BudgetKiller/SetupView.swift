@@ -2086,36 +2086,37 @@ struct OnboardingCarouselView: View {
     private static let statusCoral = Color(red: 0.9, green: 0.35, blue: 0.3)
     private static let onboardingDescriptionFont = Font.system(.body, design: .rounded).weight(.medium)
     private static let onboardingEasterEggFont = Font.system(.footnote, design: .rounded).weight(.medium)
+    private static let onboardingImageHorizontalInset: CGFloat = 20
 
     private static let pages: [OnboardingCarouselPage] = [
         OnboardingCarouselPage(
             id: 0,
             imageName: "tips_manual_entry",
-            bodyText: "Classic Control. Fast, manual entry fields with auto-aligning decimal pads let you log fixed numbers in seconds flat."
+            bodyText: "Your Daily Driver. Tap any category and type an amount. Fast, manual entry fields with smart decimal pads let you log numbers in seconds flat."
         ),
         OnboardingCarouselPage(
             id: 1,
             imageName: "tips_budget_matrix",
-            bodyText: "Set Your Bounding Boxes. Lock in your monthly Income Targets and Expense Targets to build your tracking matrix."
+            bodyText: "Set Your Safe Zones. Lock in your expected monthly income and spending boundaries to build your personal tracking fortress."
         ),
         OnboardingCarouselPage(
             id: 2,
             imageName: "tips_predictive_trajectory",
-            bodyText: "See Into the Future. Swipe to future months to see your recurring expenses automatically stack into a Projected Trajectory."
+            bodyText: "Peer Into the Future. Simply swipe to upcoming months to see your future recurring commitments automatically stack into a clear projected trajectory."
         ),
         OnboardingCarouselPage(
             id: 3,
             imageName: "tips_ai_vault",
-            bodyText: "Hands-Free Logging (Beta). Tap the mic, speak naturally in English, Spanish, or Portuguese, and let the AI Clerk handle data entry."
+            bodyText: "Talk to Your App. Tap the mic and speak naturally in English, Spanish, or Portuguese. Your local AI Assistant handles all the heavy lifting."
         ),
         OnboardingCarouselPage(
             id: 4,
             imageName: "tips_swipe_gestures",
-            bodyText: "Fluid Control. Swipe left to instantly wipe an entry, or swipe right to slide open a lightning-fast amount adjustment capsule."
+            bodyText: "Kinetic Shortcuts. Swipe left on any recorded transaction row to instantly clear a mistake, or swipe right to quickly adjust an amount."
         ),
         OnboardingCarouselPage(
             id: 5,
-            imageName: "",
+            imageName: "tips_ledger_guide",
             bodyText: "",
             isPLSummaryCard: true
         ),
@@ -2173,7 +2174,6 @@ struct OnboardingCarouselView: View {
             Spacer(minLength: 8)
 
             onboardingImage(named: page.imageName)
-                .padding(.horizontal, 16)
 
             Text(page.bodyText)
                 .font(Self.onboardingDescriptionFont)
@@ -2191,6 +2191,8 @@ struct OnboardingCarouselView: View {
     private var plSummaryCard: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 16) {
+                onboardingImage(named: "tips_ledger_guide")
+
                 plSectorBlock(
                     title: "INFLOWS (INCOME)",
                     rows: [
@@ -2280,7 +2282,7 @@ struct OnboardingCarouselView: View {
             if UIImage(named: assetName) != nil {
                 Image(assetName)
                     .resizable()
-                    .scaledToFit()
+                    .aspectRatio(contentMode: .fit)
             } else {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(
@@ -2300,10 +2302,12 @@ struct OnboardingCarouselView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .aspectRatio(4.0 / 3.0, contentMode: .fit)
             }
         }
+        .padding(.horizontal, Self.onboardingImageHorizontalInset)
         .frame(maxWidth: .infinity)
-        .frame(minHeight: 220, maxHeight: 300)
+        .frame(minHeight: 200, maxHeight: 280)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
