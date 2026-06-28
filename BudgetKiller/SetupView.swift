@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import LocalAuthentication
+import UIKit
 import Charts
 
 struct SetupView: View {
@@ -20,6 +21,7 @@ struct SetupView: View {
     @State private var isEvaluatingBiometrics: Bool = false
     @State private var expenseBreakdownScope: ExpenseBreakdownScope = .thisMonth
     @State private var showingLanguageAlert: Bool = false
+    @State private var isShowingTipsReferenceGuide: Bool = false
 
     private var expenseCategoryTotals: [ExpenseCategoryTotal] {
         guard isCashStatusUnlocked else { return [] }
@@ -114,6 +116,9 @@ struct SetupView: View {
             Button("alert.cancel", role: .cancel) { }
         } message: {
             Text("alert.language_message")
+        }
+        .sheet(isPresented: $isShowingTipsReferenceGuide) {
+            OnboardingCarouselView(userSettings: userSettings)
         }
     }
 
@@ -336,6 +341,27 @@ struct SetupView: View {
                                 .foregroundColor(.primary)
 
                             Spacer()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            // MARK: - 5b. TIPS & TRICKS REFERENCE
+            Section {
+                preferenceCard {
+                    Button(action: { isShowingTipsReferenceGuide = true }) {
+                        HStack(spacing: 12) {
+                            Text("💡 Tips & Tricks Reference Guide")
+                                .font(.subheadline)
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.secondary)
                         }
                     }
                     .buttonStyle(.plain)
@@ -2039,6 +2065,147 @@ private extension Color {
         let green = Double((hex >> 8) & 0xFF) / 255.0
         let blue = Double(hex & 0xFF) / 255.0
         self.init(.sRGB, red: red, green: green, blue: blue, opacity: opacity)
+    }
+}
+
+// MARK: - Onboarding Carousel
+
+private struct OnboardingCarouselPage: Identifiable {
+    let id: Int
+    let imageName: String
+    let bodyText: String
+}
+
+struct OnboardingCarouselView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var userSettings: UserProfileSettings
+
+    @State private var currentPage = 0
+
+    private static let pages: [OnboardingCarouselPage] = [
+        OnboardingCarouselPage(
+            id: 0,
+            imageName: "tips_manual_entry",
+            bodyText: "Classic Control. Fast, manual entry fields with auto-aligning decimal pads let you log fixed numbers in seconds flat."
+        ),
+        OnboardingCarouselPage(
+            id: 1,
+            imageName: "tips_budget_matrix",
+            bodyText: "Set Your Bounding Boxes. Lock in your monthly Income Targets and Expense Targets to build your tracking matrix."
+        ),
+        OnboardingCarouselPage(
+            id: 2,
+            imageName: "tips_predictive_trajectory",
+            bodyText: "See Into the Future. Swipe to future months to see your recurring expenses automatically stack into a Projected Trajectory."
+        ),
+        OnboardingCarouselPage(
+            id: 3,
+            imageName: "tips_ai_vault",
+            bodyText: "Hands-Free Logging (Beta). Tap the mic, speak naturally in English, Spanish, or Portuguese, and let the AI Clerk handle data entry."
+        ),
+        OnboardingCarouselPage(
+            id: 4,
+            imageName: "tips_swipe_gestures",
+            bodyText: "Fluid Control. Swipe left to instantly wipe an entry, or swipe right to slide open a lightning-fast amount adjustment capsule."
+        ),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                TabView(selection: $currentPage) {
+                    ForEach(Self.pages) { page in
+                        onboardingCard(for: page)
+                            .tag(page.id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .always))
+            }
+            .navigationTitle("Tips & Tricks")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(!userSettings.hasCompletedOnboarding)
+    }
+
+    @ViewBuilder
+    private func onboardingCard(for page: OnboardingCarouselPage) -> some View {
+        VStack(spacing: 24) {
+            Spacer(minLength: 12)
+
+            onboardingImage(named: page.imageName)
+                .padding(.horizontal, 28)
+
+            Text(page.bodyText)
+                .font(.body)
+                .foregroundColor(.primary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 28)
+
+            if page.id == Self.pages.count - 1 {
+                Button(action: completeOnboarding) {
+                    Text("Close")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background {
+                            Capsule(style: .continuous)
+                                .fill(Color.blue)
+                        }
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 28)
+                .padding(.top, 4)
+            }
+
+            Spacer(minLength: 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func onboardingImage(named assetName: String) -> some View {
+        Group {
+            if UIImage(named: assetName) != nil {
+                Image(assetName)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.blue.opacity(0.18), Color.teal.opacity(0.12)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay {
+                        VStack(spacing: 8) {
+                            Image(systemName: "photo.on.rectangle.angled")
+                                .font(.title)
+                                .foregroundStyle(.secondary)
+                            Text(assetName)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+            }
+        }
+        .frame(maxWidth: 320, maxHeight: 240)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        }
+    }
+
+    private func completeOnboarding() {
+        HapticFeedbackEngine.triggerImpact(.medium, enabled: userSettings.isHapticFeedbackEnabled)
+        userSettings.hasCompletedOnboarding = true
+        dismiss()
     }
 }
 

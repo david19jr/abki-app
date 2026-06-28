@@ -92,6 +92,7 @@ private struct ContentRoot: View {
     @State private var isBootAuthenticating = false
     @State private var didApplyDefaultLaunchScreen = false
     @State private var quickAmountEditTarget: QuickAmountEditTarget?
+    @State private var isShowingOnboardingCarousel = false
 
     private var theme: AppAssetPalette {
         AppAssetPalette()
@@ -194,6 +195,10 @@ private struct ContentRoot: View {
             evaluateBootAuthenticationIfNeeded()
             applyDefaultLaunchScreenIfNeeded()
             userSettings.attachOrphanStreams(revenues: revenueStreams, expenses: expenseStreams)
+            presentOnboardingIfNeeded()
+        }
+        .sheet(isPresented: $isShowingOnboardingCarousel) {
+            OnboardingCarouselView(userSettings: userSettings)
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
@@ -214,6 +219,11 @@ private struct ContentRoot: View {
         guard !didApplyDefaultLaunchScreen else { return }
         didApplyDefaultLaunchScreen = true
         selectedMode = userSettings.resolvedDefaultLaunchScreen == .chat ? .vault : .home
+    }
+
+    private func presentOnboardingIfNeeded() {
+        guard !userSettings.hasCompletedOnboarding else { return }
+        isShowingOnboardingCarousel = true
     }
 
     private func refreshTrialExpirationState() {
