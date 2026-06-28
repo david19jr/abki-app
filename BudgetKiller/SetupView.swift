@@ -2246,7 +2246,7 @@ struct OnboardingCarouselView: View {
                     ]
                 )
 
-                Text("🔒 Easter Egg Unlocked: The exact millisecond your YTD savings physically surpass 100% of your annual goal, a hidden, surprise interactive color status will permanently unlock across your entire Reserve chart layout! Achieve your goals to find out. 🤫")
+                Text("🔒 Secret Achievement: Reach 100% of your annual savings goal to unlock a hidden, surprise interactive color scheme! Achieve your goals to reveal the secret. 🤫")
                     .font(Self.onboardingEasterEggFont)
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.center)
