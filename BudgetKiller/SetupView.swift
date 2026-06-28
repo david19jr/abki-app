@@ -601,6 +601,7 @@ private struct CashAllocationSlice: Identifiable {
     let label: LocalizedStringKey
     let amount: Double
     let color: Color
+    var usesPrismGradient: Bool = false
 }
 
 private struct ExpenseCategoryChartSlice: Identifiable {
@@ -634,6 +635,7 @@ private struct SecureAnalyticsDashboard: View {
     @State private var showingBudgetTargetsSheet = false
     @State private var selectedTrend: TrendAnalyticsSelection?
     @State private var cashStatusChartMode: CashStatusChartMode = .currentFlow
+    @State private var hasOpenedFinancialAnalytics = false
 
     private let statusCapsuleWidth: CGFloat = 130
     private let lockedCardMinHeight: CGFloat = 132
@@ -663,6 +665,42 @@ private struct SecureAnalyticsDashboard: View {
         return snapshot.totalLiquidCash
             + snapshot.accumulatedTaxReserves
             + snapshot.accumulatedSavings
+    }
+
+    private var annualSavingsProgressRatio: Double {
+        guard userSettings.annualSavingsGoal > 0 else { return 0 }
+        return ytdReserveSnapshot.accumulatedSavings / userSettings.annualSavingsGoal
+    }
+
+    private var isAnnualSavingsMilestoneAchieved: Bool {
+        userSettings.annualSavingsGoal > 0 && annualSavingsProgressRatio >= 1.0
+    }
+
+    private var showMonthEndReviewBanner: Bool {
+        hasOpenedFinancialAnalytics
+            && isUnlocked
+            && userSettings.monthEndReviewStatus == "visible"
+            && userSettings.annualSavingsGoal > 0
+    }
+
+    private var annualSavingsGoalTextBinding: Binding<String> {
+        Binding(
+            get: {
+                guard userSettings.annualSavingsGoal != 0 else { return "" }
+                let value = userSettings.annualSavingsGoal
+                return value.truncatingRemainder(dividingBy: 1) == 0
+                    ? String(format: "%.0f", value)
+                    : String(format: "%.2f", value)
+            },
+            set: { newValue in
+                let sanitized = newValue.filter { "0123456789.".contains($0) }
+                if sanitized.isEmpty {
+                    userSettings.annualSavingsGoal = 0
+                } else {
+                    userSettings.annualSavingsGoal = Double(sanitized) ?? userSettings.annualSavingsGoal
+                }
+            }
+        )
     }
 
     private var isFutureTimelineMonth: Bool {
@@ -808,8 +846,23 @@ private struct SecureAnalyticsDashboard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .liquidGlassCard()
+        .overlay(alignment: .top) {
+            if showMonthEndReviewBanner {
+                monthEndReviewBanner
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
         .accessibilityLabel("analytics.title")
         .accessibilityHint(isUnlocked ? "analytics.unlocked_hint" : "analytics.locked_hint")
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: showMonthEndReviewBanner)
+        .onAppear {
+            hasOpenedFinancialAnalytics = true
+        }
+        .onChange(of: isUnlocked) { _, unlocked in
+            if unlocked {
+                hasOpenedFinancialAnalytics = true
+            }
+        }
         .sheet(isPresented: $showingBudgetTargetsSheet) {
             AdvancedBudgetTargetsSheet(userSettings: userSettings)
         }
@@ -965,7 +1018,8 @@ private struct SecureAnalyticsDashboard: View {
         snapshot: CashStatusSnapshot,
         reserveCenterTotal: Double? = nil
     ) -> some View {
-        let slices = cashChartSlices(from: snapshot)
+        let isReserveContext = reserveCenterTotal != nil
+        let slices = cashChartSlices(from: snapshot, isReserveContext: isReserveContext)
 
         if slices.isEmpty {
             Text("analytics.no_chart_data")
@@ -981,7 +1035,11 @@ private struct SecureAnalyticsDashboard: View {
                     innerRadius: .ratio(donutInnerRadiusRatio),
                     angularInset: 1.5
                 )
-                .foregroundStyle(slice.color)
+                .foregroundStyle(
+                    slice.usesPrismGradient
+                        ? AnyShapeStyle(BudgetTrafficStyle.wealthExplosionPrismGradient)
+                        : AnyShapeStyle(slice.color)
+                )
                 .cornerRadius(4)
             }
             .chartLegend(.hidden)
@@ -1003,10 +1061,9 @@ private struct SecureAnalyticsDashboard: View {
             amount: snapshot.accumulatedTaxReserves,
             color: .orange
         )
-        cashRow(
-            title: "analytics.savings",
+        reserveSavingsLegendRow(
             amount: snapshot.accumulatedSavings,
-            color: .blue
+            isReserveContext: isReserveContext
         )
     }
 
@@ -1079,6 +1136,26 @@ private struct SecureAnalyticsDashboard: View {
             Slider(value: $savingsGoalPercentage, in: 0.0...0.50, step: 0.05)
                 .tint(.green)
 
+            if savingsGoalPercentage > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Set Annual Savings Goal")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                    TextField("0", text: annualSavingsGoalTextBinding)
+                        .keyboardType(.decimalPad)
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             Toggle(isOn: $userSettings.isAdvancedSavingsEnabled) {
                 Text("Advanced Savings")
                     .font(.caption)
@@ -1100,6 +1177,7 @@ private struct SecureAnalyticsDashboard: View {
                 .foregroundColor(.purple)
             }
         }
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: savingsGoalPercentage > 0)
     }
 
     @ViewBuilder
@@ -1253,8 +1331,121 @@ private struct SecureAnalyticsDashboard: View {
         }
     }
 
-    private func cashChartSlices(from snapshot: CashStatusSnapshot) -> [CashAllocationSlice] {
-        [
+    @ViewBuilder
+    private func reserveSavingsLegendRow(amount: Double, isReserveContext: Bool) -> some View {
+        let tracksAnnualGoal = isReserveContext && userSettings.annualSavingsGoal > 0
+        let isMilestone = tracksAnnualGoal && isAnnualSavingsMilestoneAchieved
+
+        HStack(spacing: 8) {
+            if tracksAnnualGoal {
+                Circle()
+                    .fill(
+                        isMilestone
+                            ? AnyShapeStyle(BudgetTrafficStyle.wealthExplosionPrismGradient)
+                            : AnyShapeStyle(Color.orange)
+                    )
+                    .frame(width: 8, height: 8)
+            }
+
+            Text("analytics.savings")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            Spacer()
+
+            if isMilestone {
+                Text(formatAmount(amount))
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundStyle(BudgetTrafficStyle.wealthExplosionPrismGradient)
+            } else {
+                Text(formatAmount(amount))
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(tracksAnnualGoal ? .orange : .blue)
+            }
+        }
+    }
+
+    private var monthEndReviewBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.caption2)
+                        .foregroundColor(.green)
+                    Text("Confidential Month-End Review")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                }
+
+                Text("Year-to-date savings progress")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+
+                monthEndReviewAmountLabel
+            }
+
+            Spacer(minLength: 0)
+
+            Button(action: dismissMonthEndReview) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.body)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss month-end review")
+        }
+        .padding(12)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.ultraThinMaterial)
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.white.opacity(0.35), lineWidth: 1)
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private var monthEndReviewAmountLabel: some View {
+        let amount = ytdReserveSnapshot.accumulatedSavings
+        let ratio = annualSavingsProgressRatio
+
+        if ratio >= 1.0 {
+            Text(formatAmount(amount))
+                .font(.subheadline)
+                .fontWeight(.bold)
+                .foregroundStyle(BudgetTrafficStyle.wealthExplosionPrismGradient)
+        } else if ratio >= 0.8 {
+            Text(formatAmount(amount))
+                .font(.subheadline)
+                .fontWeight(.bold)
+                .foregroundColor(.green)
+        } else {
+            Text(formatAmount(amount))
+                .font(.subheadline)
+                .fontWeight(.bold)
+                .foregroundColor(.red)
+        }
+    }
+
+    private func dismissMonthEndReview() {
+        userSettings.monthEndReviewStatus = "hidden"
+        HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+    }
+
+    private func cashChartSlices(
+        from snapshot: CashStatusSnapshot,
+        isReserveContext: Bool = false
+    ) -> [CashAllocationSlice] {
+        let tracksAnnualGoal = isReserveContext && userSettings.annualSavingsGoal > 0
+        let savingsMilestone = tracksAnnualGoal && isAnnualSavingsMilestoneAchieved
+
+        return [
             CashAllocationSlice(
                 id: "liquid",
                 label: "analytics.liquid_cash",
@@ -1271,7 +1462,8 @@ private struct SecureAnalyticsDashboard: View {
                 id: "savings",
                 label: "analytics.savings",
                 amount: max(0, snapshot.accumulatedSavings),
-                color: .blue
+                color: tracksAnnualGoal ? .orange : .blue,
+                usesPrismGradient: savingsMilestone
             ),
         ]
         .filter { $0.amount > 0 }
