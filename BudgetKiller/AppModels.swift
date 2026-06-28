@@ -437,6 +437,7 @@ final class UserProfileSettings {
     var isHapticFeedbackEnabled: Bool = true
     var isBusinessNotifyEnabled: Bool = false
     var isAdvancedSavingsEnabled: Bool = false
+    var hasCompletedOnboarding: Bool = false
     var categoryBudgetTargetsJSON: String = "{}"
     var revenueBudgetTargetsJSON: String = "{}"
 
@@ -470,6 +471,7 @@ final class UserProfileSettings {
         isHapticFeedbackEnabled: Bool = true,
         isBusinessNotifyEnabled: Bool = false,
         isAdvancedSavingsEnabled: Bool = false,
+        hasCompletedOnboarding: Bool = false,
         categoryBudgetTargetsJSON: String = "{}",
         revenueBudgetTargetsJSON: String = "{}"
     ) {
@@ -493,6 +495,7 @@ final class UserProfileSettings {
         self.isHapticFeedbackEnabled = isHapticFeedbackEnabled
         self.isBusinessNotifyEnabled = isBusinessNotifyEnabled
         self.isAdvancedSavingsEnabled = isAdvancedSavingsEnabled
+        self.hasCompletedOnboarding = hasCompletedOnboarding
         self.categoryBudgetTargetsJSON = categoryBudgetTargetsJSON
         self.revenueBudgetTargetsJSON = revenueBudgetTargetsJSON
     }
