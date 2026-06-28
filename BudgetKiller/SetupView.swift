@@ -683,6 +683,7 @@ private struct SecureAnalyticsDashboard: View {
     private var showMonthEndReviewBanner: Bool {
         hasOpenedFinancialAnalytics
             && isUnlocked
+            && cashStatusChartMode == .ytdReserve
             && userSettings.monthEndReviewStatus == "visible"
             && userSettings.annualSavingsGoal > 0
     }
@@ -850,6 +851,7 @@ private struct SecureAnalyticsDashboard: View {
         .accessibilityLabel("analytics.title")
         .accessibilityHint(isUnlocked ? "analytics.unlocked_hint" : "analytics.locked_hint")
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: showMonthEndReviewBanner)
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: cashStatusChartMode)
         .onAppear {
             hasOpenedFinancialAnalytics = true
         }
@@ -1382,7 +1384,7 @@ private struct SecureAnalyticsDashboard: View {
                     .fill(
                         isMilestone
                             ? AnyShapeStyle(BudgetTrafficStyle.wealthExplosionPrismGradient)
-                            : AnyShapeStyle(Color.orange)
+                            : AnyShapeStyle(Color.blue)
                     )
                     .frame(width: 8, height: 8)
             }
@@ -1402,7 +1404,7 @@ private struct SecureAnalyticsDashboard: View {
                 Text(formatAmount(amount))
                     .font(.caption)
                     .fontWeight(.bold)
-                    .foregroundColor(tracksAnnualGoal ? .orange : .blue)
+                    .foregroundColor(.blue)
             }
         }
     }
@@ -1525,7 +1527,7 @@ private struct SecureAnalyticsDashboard: View {
                 id: "savings",
                 label: "analytics.savings",
                 amount: max(0, snapshot.accumulatedSavings),
-                color: tracksAnnualGoal ? .orange : .blue,
+                color: .blue,
                 usesPrismGradient: savingsMilestone
             ),
         ]
