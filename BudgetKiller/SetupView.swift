@@ -657,6 +657,14 @@ private struct SecureAnalyticsDashboard: View {
         )
     }
 
+    /// YTD compound reserve mirror: gross inflows minus outflows through the selected timeline month.
+    private var ytdReserveCombinedTotal: Double {
+        let snapshot = ytdReserveSnapshot
+        return snapshot.totalLiquidCash
+            + snapshot.accumulatedTaxReserves
+            + snapshot.accumulatedSavings
+    }
+
     private var isFutureTimelineMonth: Bool {
         let calendar = Calendar.current
         guard
@@ -896,7 +904,10 @@ private struct SecureAnalyticsDashboard: View {
     private var ytdReserveContent: some View {
         reserveChartContextHeader
 
-        allocationDonutContent(snapshot: ytdReserveSnapshot)
+        allocationDonutContent(
+            snapshot: ytdReserveSnapshot,
+            reserveCenterTotal: ytdReserveCombinedTotal
+        )
     }
 
     private var reserveChartContextHeader: some View {
@@ -928,7 +939,10 @@ private struct SecureAnalyticsDashboard: View {
     }
 
     @ViewBuilder
-    private func allocationDonutContent(snapshot: CashStatusSnapshot) -> some View {
+    private func allocationDonutContent(
+        snapshot: CashStatusSnapshot,
+        reserveCenterTotal: Double? = nil
+    ) -> some View {
         let slices = cashChartSlices(from: snapshot)
 
         if slices.isEmpty {
@@ -948,6 +962,11 @@ private struct SecureAnalyticsDashboard: View {
             }
             .chartLegend(.hidden)
             .frame(height: 150)
+            .overlay(alignment: .center) {
+                if let reserveCenterTotal {
+                    reserveDonutCenterStack(total: reserveCenterTotal)
+                }
+            }
         }
 
         cashRow(
@@ -1171,6 +1190,27 @@ private struct SecureAnalyticsDashboard: View {
                 .foregroundColor(fallbackColor)
                 .frame(width: statusCapsuleWidth, alignment: .trailing)
         }
+    }
+
+    private func reserveDonutCenterStack(total: Double) -> some View {
+        VStack(spacing: 2) {
+            Text("cash_status.reserve_total_center")
+                .font(.caption2.bold())
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+
+            Text(formatAmount(total))
+                .font(.caption2.bold())
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 76)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Reserve total \(formatAmount(total))")
     }
 
     private func cashRow(title: LocalizedStringKey, amount: Double, color: Color) -> some View {

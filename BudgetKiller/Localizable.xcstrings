@@ -488,6 +488,29 @@
         }
       }
     },
+    "cash_status.reserve_total_center" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RESERVE TOTAL"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TOTAL RESERVA"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TOTAL RESERVA"
+          }
+        }
+      }
+    },
     "cash_status.ytd_reserve" : {
       "extractionState" : "manual",
       "localizations" : {
