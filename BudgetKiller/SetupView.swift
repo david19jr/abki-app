@@ -751,6 +751,28 @@ private struct SecureAnalyticsDashboard: View {
         }
     }
 
+    private var incomeLegendSlices: [RevenueSourceChartSlice] {
+        let recordedSlices = incomeChartSlices
+        let presentSources = Set(recordedSlices.map(\.source))
+
+        let zeroTargetPlaceholders = RevenueSourceType.allCases
+            .filter { source in
+                userSettings.revenueBudgetTarget(for: source) > 0 && !presentSources.contains(source)
+            }
+            .map { source in
+                RevenueSourceChartSlice(
+                    id: "\(source.rawValue)-budget-target",
+                    source: source,
+                    label: source.localizedTitle,
+                    amount: 0,
+                    color: revenueSourceColor(source)
+                )
+            }
+            .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+
+        return recordedSlices + zeroTargetPlaceholders
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             dashboardContent
@@ -990,27 +1012,29 @@ private struct SecureAnalyticsDashboard: View {
 
     @ViewBuilder
     private var incomeTypesContent: some View {
-        if incomeChartSlices.isEmpty {
+        if incomeLegendSlices.isEmpty {
             Text("analytics.no_revenue_data")
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 4)
         } else {
-            Chart(incomeChartSlices) { slice in
-                SectorMark(
-                    angle: .value("Amount", slice.amount),
-                    innerRadius: .ratio(0.58),
-                    angularInset: 1.5
-                )
-                .foregroundStyle(slice.color)
-                .cornerRadius(4)
+            if !incomeChartSlices.isEmpty {
+                Chart(incomeChartSlices) { slice in
+                    SectorMark(
+                        angle: .value("Amount", slice.amount),
+                        innerRadius: .ratio(0.58),
+                        angularInset: 1.5
+                    )
+                    .foregroundStyle(slice.color)
+                    .cornerRadius(4)
+                }
+                .chartLegend(.hidden)
+                .frame(height: 150)
             }
-            .chartLegend(.hidden)
-            .frame(height: 150)
 
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(incomeChartSlices) { slice in
+                ForEach(incomeLegendSlices) { slice in
                     Button(action: { selectedTrend = .revenue(slice.source) }) {
                         HStack(spacing: 8) {
                             Circle()
