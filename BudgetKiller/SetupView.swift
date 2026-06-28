@@ -636,8 +636,12 @@ private struct SecureAnalyticsDashboard: View {
     @State private var selectedTrend: TrendAnalyticsSelection?
     @State private var cashStatusChartMode: CashStatusChartMode = .currentFlow
     @State private var hasOpenedFinancialAnalytics = false
+    @State private var annualSavingsGoalDraftText = ""
+    @State private var isAnnualSavingsGoalLocked = false
+    @FocusState private var isAnnualSavingsGoalFieldFocused: Bool
 
     private let statusCapsuleWidth: CGFloat = 130
+    private let annualSavingsLockButtonWidth: CGFloat = 36
     private let lockedCardMinHeight: CGFloat = 132
     private let cashStatusPickerMinHeight: CGFloat = 32
 
@@ -683,24 +687,15 @@ private struct SecureAnalyticsDashboard: View {
             && userSettings.annualSavingsGoal > 0
     }
 
-    private var annualSavingsGoalTextBinding: Binding<String> {
-        Binding(
-            get: {
-                guard userSettings.annualSavingsGoal != 0 else { return "" }
-                let value = userSettings.annualSavingsGoal
-                return value.truncatingRemainder(dividingBy: 1) == 0
-                    ? String(format: "%.0f", value)
-                    : String(format: "%.2f", value)
-            },
-            set: { newValue in
-                let sanitized = newValue.filter { "0123456789.".contains($0) }
-                if sanitized.isEmpty {
-                    userSettings.annualSavingsGoal = 0
-                } else {
-                    userSettings.annualSavingsGoal = Double(sanitized) ?? userSettings.annualSavingsGoal
-                }
-            }
-        )
+    private var parsedAnnualSavingsDraftValue: Double {
+        let sanitized = annualSavingsGoalDraftText.filter { "0123456789.".contains($0) }
+        guard !sanitized.isEmpty else { return 0 }
+        return Double(sanitized) ?? 0
+    }
+
+    private var isAnnualSavingsGoalLockActive: Bool {
+        isAnnualSavingsGoalLocked
+            && parsedAnnualSavingsDraftValue == userSettings.annualSavingsGoal
     }
 
     private var isFutureTimelineMonth: Bool {
@@ -1142,18 +1137,63 @@ private struct SecureAnalyticsDashboard: View {
                         .font(.caption2)
                         .foregroundColor(.secondary)
 
-                    TextField("0", text: annualSavingsGoalTextBinding)
-                        .keyboardType(.decimalPad)
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
+                    HStack(spacing: 8) {
+                        TextField("0", text: $annualSavingsGoalDraftText)
+                            .keyboardType(.decimalPad)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .focused($isAnnualSavingsGoalFieldFocused)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity)
+                            .background {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.primary.opacity(0.06))
+                            }
+                            .onChange(of: annualSavingsGoalDraftText) { _, newValue in
+                                let sanitized = newValue.filter { "0123456789.".contains($0) }
+                                if sanitized != newValue {
+                                    annualSavingsGoalDraftText = sanitized
+                                }
+                                if parsedAnnualSavingsDraftValue != userSettings.annualSavingsGoal {
+                                    isAnnualSavingsGoalLocked = false
+                                }
+                            }
+
+                        Button(action: commitAnnualSavingsGoal) {
+                            Image(
+                                systemName: isAnnualSavingsGoalLockActive
+                                    ? "checkmark.circle.fill"
+                                    : "checkmark.circle"
+                            )
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(
+                                isAnnualSavingsGoalLockActive ? Color.white : Color.secondary
+                            )
+                            .frame(width: annualSavingsLockButtonWidth, height: 32)
+                            .background {
+                                Capsule(style: .continuous)
+                                    .fill(
+                                        isAnnualSavingsGoalLockActive
+                                            ? Color.blue
+                                            : Color.secondary.opacity(0.15)
+                                    )
+                            }
                         }
+                        .buttonStyle(.plain)
+                        .disabled(isAnnualSavingsGoalLockActive)
+                        .animation(.spring(), value: isAnnualSavingsGoalLockActive)
+                        .accessibilityLabel(
+                            isAnnualSavingsGoalLockActive
+                                ? "Annual savings goal locked"
+                                : "Lock annual savings goal"
+                        )
+                    }
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
+                .onAppear {
+                    syncAnnualSavingsGoalDraftFromSettings()
+                }
             }
 
             Toggle(isOn: $userSettings.isAdvancedSavingsEnabled) {
@@ -1436,6 +1476,29 @@ private struct SecureAnalyticsDashboard: View {
     private func dismissMonthEndReview() {
         userSettings.monthEndReviewStatus = "hidden"
         HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
+    }
+
+    private func syncAnnualSavingsGoalDraftFromSettings() {
+        let value = userSettings.annualSavingsGoal
+        annualSavingsGoalDraftText = value == 0
+            ? ""
+            : formatAnnualSavingsDraftValue(value)
+        isAnnualSavingsGoalLocked = value > 0
+    }
+
+    private func formatAnnualSavingsDraftValue(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f", value)
+            : String(format: "%.2f", value)
+    }
+
+    private func commitAnnualSavingsGoal() {
+        isAnnualSavingsGoalFieldFocused = false
+        withAnimation(.spring()) {
+            userSettings.annualSavingsGoal = parsedAnnualSavingsDraftValue
+            isAnnualSavingsGoalLocked = true
+        }
+        HapticFeedbackEngine.triggerImpact(.medium, enabled: userSettings.isHapticFeedbackEnabled)
     }
 
     private func cashChartSlices(
