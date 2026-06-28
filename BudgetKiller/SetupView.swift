@@ -103,9 +103,18 @@ struct SetupView: View {
                 .transition(.scale(scale: 0.94).combined(with: .opacity))
                 .zIndex(2)
             }
+
+            if isShowingTipsReferenceGuide {
+                OnboardingCarouselOverlay(userSettings: userSettings) {
+                    isShowingTipsReferenceGuide = false
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                .zIndex(20)
+            }
         }
         .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: showClassyToast)
         .animation(.spring(response: 0.6, dampingFraction: 0.7, blendDuration: 0), value: showSecureHandshakeSheet)
+        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: isShowingTipsReferenceGuide)
         .alert(isPresented: $showingAuthAlert) {
             Alert(title: Text("alert.system_title"), message: Text(authAlertMessage), dismissButton: .default(Text("alert.dismiss")))
         }
@@ -116,9 +125,6 @@ struct SetupView: View {
             Button("alert.cancel", role: .cancel) { }
         } message: {
             Text("alert.language_message")
-        }
-        .sheet(isPresented: $isShowingTipsReferenceGuide) {
-            OnboardingCarouselView(userSettings: userSettings)
         }
     }
 
@@ -2070,6 +2076,25 @@ private extension Color {
 
 // MARK: - Onboarding Carousel
 
+struct OnboardingCarouselOverlay: View {
+    @Bindable var userSettings: UserProfileSettings
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea()
+
+            OnboardingCarouselView(userSettings: userSettings, onDismiss: onDismiss)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 28)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+    }
+}
+
 private struct OnboardingCarouselPage: Identifiable {
     let id: Int
     let imageName: String
@@ -2078,14 +2103,15 @@ private struct OnboardingCarouselPage: Identifiable {
 }
 
 struct OnboardingCarouselView: View {
-    @Environment(\.dismiss) private var dismiss
     @Bindable var userSettings: UserProfileSettings
+    let onDismiss: () -> Void
 
     @State private var currentPage = 0
 
     private static let statusCoral = Color(red: 0.9, green: 0.35, blue: 0.3)
-    private static let onboardingDescriptionFont = Font.system(.body, design: .rounded).weight(.medium)
-    private static let onboardingEasterEggFont = Font.system(.footnote, design: .rounded).weight(.medium)
+    private static let onboardingDescriptionFont = Font.system(.body, design: .rounded).bold()
+    private static let onboardingEasterEggFont = Font.system(.footnote, design: .rounded).bold()
+    private static let floatingCardCornerRadius: CGFloat = 28
     private static let onboardingImageHorizontalInset: CGFloat = 20
 
     private static let pages: [OnboardingCarouselPage] = [
@@ -2127,44 +2153,45 @@ struct OnboardingCarouselView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                TabView(selection: $currentPage) {
-                    ForEach(Self.pages) { page in
-                        Group {
-                            if page.isPLSummaryCard {
-                                plSummaryCard
-                            } else {
-                                onboardingCard(for: page)
-                            }
-                        }
-                        .tag(page.id)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .always))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            Text("Tips & Tricks")
+                .font(.system(.headline, design: .rounded).weight(.bold))
+                .foregroundColor(.primary)
+                .padding(.top, 18)
+                .padding(.bottom, 10)
 
-                if isOnFinalOnboardingPage {
-                    onboardingCloseButton
-                        .padding(.horizontal, 28)
-                        .padding(.top, 16)
-                        .padding(.bottom, 24)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+            TabView(selection: $currentPage) {
+                ForEach(Self.pages) { page in
+                    Group {
+                        if page.isPLSummaryCard {
+                            plSummaryCard
+                        } else {
+                            onboardingCard(for: page)
+                        }
+                    }
+                    .tag(page.id)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
-            .liquidGlassCard()
-            .navigationTitle("Tips & Tricks")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if isOnFinalOnboardingPage {
+                onboardingCloseButton
+                    .padding(.horizontal, 28)
+                    .padding(.top, 18)
+                    .padding(.bottom, 20)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ultraThinMaterial)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(.ultraThinMaterial)
-        .interactiveDismissDisabled(!userSettings.hasCompletedOnboarding)
+        .liquidGlassCard()
+        .clipShape(RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous)
+                .stroke(.white.opacity(0.5), lineWidth: 1.5)
+        }
+        .shadow(color: Color.black.opacity(0.18), radius: 24, x: 0, y: 12)
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: isOnFinalOnboardingPage)
     }
 
@@ -2318,7 +2345,7 @@ struct OnboardingCarouselView: View {
     private func completeOnboarding() {
         HapticFeedbackEngine.triggerImpact(.medium, enabled: userSettings.isHapticFeedbackEnabled)
         userSettings.hasCompletedOnboarding = true
-        dismiss()
+        onDismiss()
     }
 }
 

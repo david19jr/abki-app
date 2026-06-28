@@ -186,7 +186,16 @@ private struct ContentRoot: View {
                         .transition(.opacity)
                         .zIndex(10)
                     }
+
+                    if isShowingOnboardingCarousel {
+                        OnboardingCarouselOverlay(userSettings: userSettings) {
+                            isShowingOnboardingCarousel = false
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                        .zIndex(30)
+                    }
                 }
+                .animation(.spring(response: 0.5, dampingFraction: 0.82), value: isShowingOnboardingCarousel)
             }
         }
         .preferredColorScheme(resolvedPreferredColorScheme)
@@ -196,9 +205,6 @@ private struct ContentRoot: View {
             applyDefaultLaunchScreenIfNeeded()
             userSettings.attachOrphanStreams(revenues: revenueStreams, expenses: expenseStreams)
             presentOnboardingIfNeeded()
-        }
-        .sheet(isPresented: $isShowingOnboardingCarousel) {
-            OnboardingCarouselView(userSettings: userSettings)
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
