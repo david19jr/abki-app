@@ -2112,8 +2112,8 @@ struct OnboardingCarouselView: View {
     private static let onboardingDescriptionFont = Font.system(.body, design: .rounded).bold()
     private static let onboardingEasterEggFont = Font.system(.footnote, design: .rounded).bold()
     private static let floatingCardCornerRadius: CGFloat = 28
-    private static let floatingCardCharcoalTint = Color(red: 0.16, green: 0.17, blue: 0.19)
-    private static let floatingCardGrayVeil = Color(.systemGray5).opacity(0.42)
+    private static let floatingCardSilverSlate = Color(.systemGray6).opacity(0.92)
+    private static let floatingCardSilverVeil = Color(.systemGray6).opacity(0.38)
     private static let onboardingDescriptionMaxWidth: CGFloat = 310
     private static let onboardingImageHorizontalInset: CGFloat = 20
 
@@ -2176,6 +2176,8 @@ struct OnboardingCarouselView: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .always))
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+            .tint(.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if isOnFinalOnboardingPage {
@@ -2189,11 +2191,11 @@ struct OnboardingCarouselView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous)
-                .fill(Self.floatingCardCharcoalTint)
+                .fill(Self.floatingCardSilverSlate)
         }
         .background {
             RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous)
-                .fill(Self.floatingCardGrayVeil)
+                .fill(Self.floatingCardSilverVeil)
         }
         .background {
             RoundedRectangle(cornerRadius: Self.floatingCardCornerRadius, style: .continuous)
@@ -2288,7 +2290,7 @@ struct OnboardingCarouselView: View {
 
             Text(label)
                 .font(.system(.caption, design: .rounded).weight(.medium))
-                .foregroundColor(color)
+                .foregroundColor(.primary)
                 .multilineTextAlignment(.leading)
 
             Spacer(minLength: 0)
