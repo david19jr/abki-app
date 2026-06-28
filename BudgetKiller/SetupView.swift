@@ -2084,6 +2084,8 @@ struct OnboardingCarouselView: View {
     @State private var currentPage = 0
 
     private static let statusCoral = Color(red: 0.9, green: 0.35, blue: 0.3)
+    private static let onboardingDescriptionFont = Font.system(.body, design: .rounded).weight(.medium)
+    private static let onboardingEasterEggFont = Font.system(.footnote, design: .rounded).weight(.medium)
 
     private static let pages: [OnboardingCarouselPage] = [
         OnboardingCarouselPage(
@@ -2119,6 +2121,10 @@ struct OnboardingCarouselView: View {
         ),
     ]
 
+    private var isOnFinalOnboardingPage: Bool {
+        currentPage == Self.pages.count - 1
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -2135,70 +2141,84 @@ struct OnboardingCarouselView: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .always))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if isOnFinalOnboardingPage {
+                    onboardingCloseButton
+                        .padding(.horizontal, 28)
+                        .padding(.top, 16)
+                        .padding(.bottom, 24)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial)
+            .liquidGlassCard()
             .navigationTitle("Tips & Tricks")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         }
+        .background(.ultraThinMaterial)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .presentationBackground(.ultraThinMaterial)
         .interactiveDismissDisabled(!userSettings.hasCompletedOnboarding)
+        .animation(.spring(response: 0.4, dampingFraction: 0.82), value: isOnFinalOnboardingPage)
     }
 
     @ViewBuilder
     private func onboardingCard(for page: OnboardingCarouselPage) -> some View {
-        VStack(spacing: 24) {
-            Spacer(minLength: 12)
+        VStack(spacing: 20) {
+            Spacer(minLength: 8)
 
             onboardingImage(named: page.imageName)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 16)
 
             Text(page.bodyText)
-                .font(.body)
+                .font(Self.onboardingDescriptionFont)
                 .foregroundColor(.primary)
                 .multilineTextAlignment(.center)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 24)
 
-            Spacer(minLength: 24)
+            Spacer(minLength: 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var plSummaryCard: some View {
-        VStack(spacing: 16) {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
-                    plSectorBlock(
-                        title: "INFLOWS (INCOME)",
-                        rows: [
-                            ("🔴 ↓", "Under target baseline", Self.statusCoral),
-                            ("🟢 ↔", "On-track matching goals", .green),
-                        ]
-                    )
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 16) {
+                plSectorBlock(
+                    title: "INFLOWS (INCOME)",
+                    rows: [
+                        ("🔴 ↓", "Under target baseline", Self.statusCoral),
+                        ("🟢 ↔", "On-track matching goals", .green),
+                    ]
+                )
 
-                    plSectorBlock(
-                        title: "OUTFLOWS (EXPENSES)",
-                        rows: [
-                            ("⚪ ↓", "Low spending win state", .secondary),
-                            ("🟢 ↔", "Planned on-track target zone", .green),
-                            ("🔴 ↑", "Over-budget warning alarm", Self.statusCoral),
-                        ]
-                    )
+                plSectorBlock(
+                    title: "OUTFLOWS (EXPENSES)",
+                    rows: [
+                        ("⚪ ↓", "Low spending win state", .secondary),
+                        ("🟢 ↔", "Planned on-track target zone", .green),
+                        ("🔴 ↑", "Over-budget warning alarm", Self.statusCoral),
+                    ]
+                )
 
-                    Text("🔒 Easter Egg Unlocked: The exact millisecond your YTD savings physically surpass 100% of your annual goal, a hidden, surprise interactive color status will permanently unlock across your entire Reserve chart layout! Achieve your goals to find out. 🤫")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 4)
-                }
-                .padding(.horizontal, 28)
-                .padding(.top, 12)
+                Text("🔒 Easter Egg Unlocked: The exact millisecond your YTD savings physically surpass 100% of your annual goal, a hidden, surprise interactive color status will permanently unlock across your entire Reserve chart layout! Achieve your goals to find out. 🤫")
+                    .font(Self.onboardingEasterEggFont)
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
             }
-
-            onboardingCloseButton
-                .padding(.horizontal, 28)
-                .padding(.bottom, 8)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -2206,11 +2226,11 @@ struct OnboardingCarouselView: View {
     private func plSectorBlock(title: String, rows: [(String, String, Color)]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.caption.weight(.bold))
+                .font(.system(.caption, design: .rounded).weight(.bold))
                 .foregroundColor(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(spacing: 8) {
+            VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     plStatusRow(indicator: row.0, label: row.1, color: row.2)
                 }
@@ -2218,37 +2238,31 @@ struct OnboardingCarouselView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        }
+        .liquidGlassCard()
     }
 
     private func plStatusRow(indicator: String, label: String, color: Color) -> some View {
         HStack(spacing: 10) {
             Text(indicator)
-                .font(.caption.weight(.bold))
+                .font(.system(.caption, design: .rounded).weight(.bold))
                 .foregroundColor(color)
                 .frame(width: 40, alignment: .leading)
 
             Text(label)
-                .font(.caption)
+                .font(.system(.caption, design: .rounded).weight(.medium))
                 .foregroundColor(color)
                 .multilineTextAlignment(.leading)
 
             Spacer(minLength: 0)
         }
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var onboardingCloseButton: some View {
         Button(action: completeOnboarding) {
             Text("Close")
-                .font(.headline)
+                .font(.system(.headline, design: .rounded).weight(.semibold))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -2268,10 +2282,10 @@ struct OnboardingCarouselView: View {
                     .resizable()
                     .scaledToFit()
             } else {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color.blue.opacity(0.18), Color.teal.opacity(0.12)],
+                            colors: [Color.blue.opacity(0.14), Color.teal.opacity(0.10)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -2282,17 +2296,18 @@ struct OnboardingCarouselView: View {
                                 .font(.title)
                                 .foregroundStyle(.secondary)
                             Text(assetName)
-                                .font(.caption2)
+                                .font(.system(.caption2, design: .rounded))
                                 .foregroundStyle(.secondary)
                         }
                     }
             }
         }
-        .frame(maxWidth: 320, maxHeight: 240)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 220, maxHeight: 300)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.primary.opacity(0.10), lineWidth: 1)
         }
     }
 
