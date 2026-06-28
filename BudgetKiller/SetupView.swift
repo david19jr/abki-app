@@ -516,35 +516,44 @@ struct SetupView: View {
 private struct BudgetTrafficStyle {
     let color: Color
     let arrow: String
+    let isWealthExplosion: Bool
 
     private static let coral = Color(red: 0.9, green: 0.35, blue: 0.3)
-    private static let vibrantGreen = Color(red: 0.0, green: 0.78, blue: 0.42)
 
-    static let noTarget = BudgetTrafficStyle(color: .secondary, arrow: " ↔ N/A")
+    static let wealthExplosionPrismGradient = LinearGradient(
+        colors: [.orange, .yellow, Color.teal, .purple, .pink],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    static let noTarget = BudgetTrafficStyle(
+        color: .secondary,
+        arrow: " ↔ N/A",
+        isWealthExplosion: false
+    )
 
     static func evaluateExpense(spent: Double, target: Double) -> BudgetTrafficStyle {
         guard target > 0 else { return noTarget }
         let ratio = spent / target
         if ratio <= 0.8 {
-            return BudgetTrafficStyle(color: .secondary, arrow: " ↔")
+            return BudgetTrafficStyle(color: .secondary, arrow: " ↓", isWealthExplosion: false)
         }
         if ratio <= 1.1 {
-            return BudgetTrafficStyle(color: .green, arrow: " ↑")
+            return BudgetTrafficStyle(color: .green, arrow: " ↔", isWealthExplosion: false)
         }
-        return BudgetTrafficStyle(color: coral, arrow: " ↑")
+        return BudgetTrafficStyle(color: coral, arrow: " ↑", isWealthExplosion: false)
     }
 
     static func evaluateIncome(earned: Double, target: Double) -> BudgetTrafficStyle {
         guard target > 0 else { return noTarget }
         let ratio = earned / target
         if ratio < 0.8 {
-            return BudgetTrafficStyle(color: coral, arrow: " ↓")
+            return BudgetTrafficStyle(color: coral, arrow: " ↓", isWealthExplosion: false)
         }
-        if ratio <= 1.1 {
-            let arrow = ratio >= 1.0 ? " ↑" : " ↔"
-            return BudgetTrafficStyle(color: .green, arrow: arrow)
+        if ratio <= 1.15 {
+            return BudgetTrafficStyle(color: .green, arrow: " ↔", isWealthExplosion: false)
         }
-        return BudgetTrafficStyle(color: vibrantGreen, arrow: " ↑")
+        return BudgetTrafficStyle(color: .green, arrow: " ↑", isWealthExplosion: true)
     }
 }
 
@@ -1139,12 +1148,21 @@ private struct SecureAnalyticsDashboard: View {
                 BudgetTrafficStyle.evaluateIncome(earned: amount, target: target)
             }
 
-            Text("\(formatAmount(amount))\(traffic.arrow)")
-                .font(.caption2)
-                .fontWeight(.semibold)
-                .multilineTextAlignment(.trailing)
-                .foregroundColor(traffic.color)
-                .frame(width: statusCapsuleWidth, alignment: .trailing)
+            if traffic.isWealthExplosion {
+                Text("\(formatAmount(amount))\(traffic.arrow)")
+                    .font(.caption2)
+                    .fontWeight(.bold)
+                    .multilineTextAlignment(.trailing)
+                    .foregroundStyle(BudgetTrafficStyle.wealthExplosionPrismGradient)
+                    .frame(width: statusCapsuleWidth, alignment: .trailing)
+            } else {
+                Text("\(formatAmount(amount))\(traffic.arrow)")
+                    .font(.caption2)
+                    .fontWeight(.semibold)
+                    .multilineTextAlignment(.trailing)
+                    .foregroundColor(traffic.color)
+                    .frame(width: statusCapsuleWidth, alignment: .trailing)
+            }
         } else {
             Text(formatAmount(amount))
                 .font(.caption2)
