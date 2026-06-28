@@ -2262,7 +2262,7 @@ struct OnboardingCarouselView: View {
                     ]
                 )
 
-                Text("🔒 Secret Achievement: Reach 100% of your annual savings goal to unlock a hidden, surprise interactive color scheme! Achieve your goals to reveal the secret. 🤫")
+                Text("🔒 Secret Achievement: Reach 100% of your annual savings goal to unlock a hidden, surprise color scheme! Achieve your goals to reveal the secret. 🤫")
                     .font(Self.onboardingEasterEggFont)
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.center)
