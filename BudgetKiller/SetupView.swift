@@ -1292,9 +1292,9 @@ private struct SecureAnalyticsDashboard: View {
     private func revenueSourceColor(_ source: RevenueSourceType) -> Color {
         switch source {
         case .salary: return .green
-        case .freelance: return .teal
-        case .realEstate: return .indigo
-        case .dividends: return .mint
+        case .freelance: return Color(red: 0.12, green: 0.32, blue: 0.85)
+        case .realEstate: return .purple
+        case .dividends: return .cyan
         case .misc: return .gray
         }
     }
