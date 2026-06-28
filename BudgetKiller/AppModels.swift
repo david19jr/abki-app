@@ -429,9 +429,11 @@ final class UserProfileSettings {
     var hasLifetimeBasicAccess: Bool = false
     var isBiometricBootEnabled: Bool = false
     var monthlySavingsGoalPercentage: Double = 0.10
+    var annualSavingsGoal: Double = 0.0
     var darkModePreference: String = DarkModePreference.system.rawValue
     var defaultLaunchScreen: String = DefaultLaunchScreen.dashboard.rawValue
     var welcomeMessageStatus: String = "visible"
+    var monthEndReviewStatus: String = "visible"
     var isHapticFeedbackEnabled: Bool = true
     var isBusinessNotifyEnabled: Bool = false
     var isAdvancedSavingsEnabled: Bool = false
@@ -460,9 +462,11 @@ final class UserProfileSettings {
         hasLifetimeBasicAccess: Bool = false,
         isBiometricBootEnabled: Bool = false,
         monthlySavingsGoalPercentage: Double = 0.10,
+        annualSavingsGoal: Double = 0.0,
         darkModePreference: String = DarkModePreference.system.rawValue,
         defaultLaunchScreen: String = DefaultLaunchScreen.dashboard.rawValue,
         welcomeMessageStatus: String = "visible",
+        monthEndReviewStatus: String = "visible",
         isHapticFeedbackEnabled: Bool = true,
         isBusinessNotifyEnabled: Bool = false,
         isAdvancedSavingsEnabled: Bool = false,
@@ -481,9 +485,11 @@ final class UserProfileSettings {
         self.hasLifetimeBasicAccess = hasLifetimeBasicAccess
         self.isBiometricBootEnabled = isBiometricBootEnabled
         self.monthlySavingsGoalPercentage = monthlySavingsGoalPercentage
+        self.annualSavingsGoal = annualSavingsGoal
         self.darkModePreference = darkModePreference
         self.defaultLaunchScreen = defaultLaunchScreen
         self.welcomeMessageStatus = welcomeMessageStatus
+        self.monthEndReviewStatus = monthEndReviewStatus
         self.isHapticFeedbackEnabled = isHapticFeedbackEnabled
         self.isBusinessNotifyEnabled = isBusinessNotifyEnabled
         self.isAdvancedSavingsEnabled = isAdvancedSavingsEnabled
