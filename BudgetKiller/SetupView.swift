@@ -2074,6 +2074,7 @@ private struct OnboardingCarouselPage: Identifiable {
     let id: Int
     let imageName: String
     let bodyText: String
+    var isPLSummaryCard: Bool = false
 }
 
 struct OnboardingCarouselView: View {
@@ -2081,6 +2082,8 @@ struct OnboardingCarouselView: View {
     @Bindable var userSettings: UserProfileSettings
 
     @State private var currentPage = 0
+
+    private static let statusCoral = Color(red: 0.9, green: 0.35, blue: 0.3)
 
     private static let pages: [OnboardingCarouselPage] = [
         OnboardingCarouselPage(
@@ -2108,6 +2111,12 @@ struct OnboardingCarouselView: View {
             imageName: "tips_swipe_gestures",
             bodyText: "Fluid Control. Swipe left to instantly wipe an entry, or swipe right to slide open a lightning-fast amount adjustment capsule."
         ),
+        OnboardingCarouselPage(
+            id: 5,
+            imageName: "",
+            bodyText: "",
+            isPLSummaryCard: true
+        ),
     ]
 
     var body: some View {
@@ -2115,8 +2124,14 @@ struct OnboardingCarouselView: View {
             VStack(spacing: 0) {
                 TabView(selection: $currentPage) {
                     ForEach(Self.pages) { page in
-                        onboardingCard(for: page)
-                            .tag(page.id)
+                        Group {
+                            if page.isPLSummaryCard {
+                                plSummaryCard
+                            } else {
+                                onboardingCard(for: page)
+                            }
+                        }
+                        .tag(page.id)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .always))
@@ -2144,26 +2159,105 @@ struct OnboardingCarouselView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 28)
 
-            if page.id == Self.pages.count - 1 {
-                Button(action: completeOnboarding) {
-                    Text("Close")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background {
-                            Capsule(style: .continuous)
-                                .fill(Color.blue)
-                        }
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 28)
-                .padding(.top, 4)
-            }
-
             Spacer(minLength: 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var plSummaryCard: some View {
+        VStack(spacing: 16) {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    plSectorBlock(
+                        title: "INFLOWS (INCOME)",
+                        rows: [
+                            ("🔴 ↓", "Under target baseline", Self.statusCoral),
+                            ("🟢 ↔", "On-track matching goals", .green),
+                        ]
+                    )
+
+                    plSectorBlock(
+                        title: "OUTFLOWS (EXPENSES)",
+                        rows: [
+                            ("⚪ ↓", "Low spending win state", .secondary),
+                            ("🟢 ↔", "Planned on-track target zone", .green),
+                            ("🔴 ↑", "Over-budget warning alarm", Self.statusCoral),
+                        ]
+                    )
+
+                    Text("🔒 Easter Egg Unlocked: The exact millisecond your YTD savings physically surpass 100% of your annual goal, a hidden, surprise interactive color status will permanently unlock across your entire Reserve chart layout! Achieve your goals to find out. 🤫")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                .padding(.horizontal, 28)
+                .padding(.top, 12)
+            }
+
+            onboardingCloseButton
+                .padding(.horizontal, 28)
+                .padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func plSectorBlock(title: String, rows: [(String, String, Color)]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundColor(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: 8) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    plStatusRow(indicator: row.0, label: row.1, color: row.2)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        }
+    }
+
+    private func plStatusRow(indicator: String, label: String, color: Color) -> some View {
+        HStack(spacing: 10) {
+            Text(indicator)
+                .font(.caption.weight(.bold))
+                .foregroundColor(color)
+                .frame(width: 40, alignment: .leading)
+
+            Text(label)
+                .font(.caption)
+                .foregroundColor(color)
+                .multilineTextAlignment(.leading)
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var onboardingCloseButton: some View {
+        Button(action: completeOnboarding) {
+            Text("Close")
+                .font(.headline)
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background {
+                    Capsule(style: .continuous)
+                        .fill(Color.blue)
+                }
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
