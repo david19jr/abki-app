@@ -377,6 +377,14 @@ struct SetupView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
 
+            // MARK: - 5c. ABOUT ABKI
+            Section(header: Text("ABOUT ABKI")) {
+                aboutABKISectionCard
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
             // MARK: - 6. LEGAL
             Section(header: Text("setup.privacy_policy_title")) {
                 Text("setup.privacy_policy_body")
@@ -397,6 +405,124 @@ struct SetupView: View {
         .onChange(of: userSettings.selectedCurrencyCode) { _, _ in
             HapticFeedbackEngine.triggerImpact(.light, enabled: userSettings.isHapticFeedbackEnabled)
         }
+    }
+
+    private var appSoftwareVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+    }
+
+    private var appBuildNumber: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+    }
+
+    private var aboutABKISectionCard: some View {
+        preferenceCard {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("ABKI")
+                    .font(.system(.title2, design: .rounded))
+                    .fontWeight(.bold)
+                    .foregroundColor(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text("ABKI was engineered from the ground up around 3 core pillars to help you master your wealth trajectory:")
+                    .font(.system(.body, design: .rounded))
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    aboutPillarRow(
+                        emoji: "✨",
+                        title: "Simplicity",
+                        detail: "Clean, zero-friction tracking"
+                    )
+                    aboutPillarRow(
+                        emoji: "🛡️",
+                        title: "Security",
+                        detail: "100% on-device local sovereignty, zero external data scraping"
+                    )
+                    aboutPillarRow(
+                        emoji: "📊",
+                        title: "Granularity",
+                        detail: "Deep target matrices and advanced historical trajectories"
+                    )
+                }
+
+                Text("We hope you enjoy our platform and that we help you grow your personal finances to your ultimate goals.")
+                    .font(.system(.body, design: .rounded))
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Designed and Developed with ❤️ in Panama 🇵🇦")
+                    .font(.system(.caption, design: .rounded))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+
+                Divider()
+                    .padding(.vertical, 2)
+
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Software Version")
+                        .font(.system(.subheadline, design: .rounded))
+                        .fontWeight(.medium)
+                        .foregroundColor(.primary)
+
+                    Spacer(minLength: 12)
+
+                    Text("\(appSoftwareVersion) (\(appBuildNumber))")
+                        .font(.system(.subheadline, design: .rounded))
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                Button(action: checkForAppStoreUpdates) {
+                    HStack(spacing: 12) {
+                        Text("🔄 Check for Updates")
+                            .font(.system(.subheadline, design: .rounded))
+                            .fontWeight(.medium)
+                            .foregroundColor(.primary)
+
+                        Spacer()
+
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func aboutPillarRow(emoji: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(emoji)
+                .font(.system(.body, design: .rounded))
+                .frame(width: 24, alignment: .center)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(.subheadline, design: .rounded))
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+
+                Text(detail)
+                    .font(.system(.caption, design: .rounded))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func checkForAppStoreUpdates() {
+        HapticFeedbackEngine.triggerImpact(.medium, enabled: userSettings.isHapticFeedbackEnabled)
+        guard let url = URL(string: "itms-apps://://apple.com") else { return }
+        UIApplication.shared.open(url)
     }
 
     private var classyTopToast: some View {
