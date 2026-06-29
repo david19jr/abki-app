@@ -424,8 +424,8 @@ struct SetupView: View {
                     .foregroundColor(.primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text("ABKI was engineered from the ground up around 3 core pillars to help you master your wealth trajectory:")
-                    .font(.system(.body, design: .rounded))
+                Text("ABKI was built from the heart around 3 core pillars to help you easily take total control of your money:")
+                    .font(.subheadline)
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -444,12 +444,12 @@ struct SetupView: View {
                     aboutPillarRow(
                         emoji: "📊",
                         title: "Granularity",
-                        detail: "Deep target matrices and advanced historical trajectories"
+                        detail: "Clean category tracking for every single detail of your wealth."
                     )
                 }
 
-                Text("We hope you enjoy our platform and that we help you grow your personal finances to your ultimate goals.")
-                    .font(.system(.body, design: .rounded))
+                Text("We hope you love using our platform as much as we loved creating it, and that it helps you confidently hit every single one of your financial milestones.")
+                    .font(.subheadline)
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
