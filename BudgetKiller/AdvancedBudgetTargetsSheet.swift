@@ -37,17 +37,17 @@ struct AdvancedBudgetTargetsSheet: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
-                        annualSavingsGoalSectionCard
-
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Advanced Savings Targets")
                                 .font(.headline)
-                            Text("Set monthly income and spending goals for each master category. These power your traffic-light budget indicators and trend baselines.")
+                            Text("Set your ultimate yearly savings milestone alongside monthly income and spending goals for each master category. These power your traffic-light budget indicators and trend baselines.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
                         .padding(16)
                         .liquidGlassCard()
+
+                        annualSavingsGoalRowCard
 
                         targetSection(
                             title: "Income Targets",
@@ -90,49 +90,35 @@ struct AdvancedBudgetTargetsSheet: View {
         }
     }
 
-    private var annualSavingsGoalSectionCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Set Annual Savings Goal")
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .foregroundColor(.primary)
+    private var annualSavingsGoalRowCard: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Set Annual Savings Goal")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+
+                Text("Ultimate Yearly Savings Milestone")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer(minLength: 12)
 
             HStack(spacing: 8) {
                 numericInputCapsule(text: $annualSavingsGoalDraftText)
                     .focused($isAnnualSavingsGoalFieldFocused)
 
-                Button(action: commitAnnualSavingsGoal) {
-                    Image(
-                        systemName: isAnnualSavingsGoalLockActive
-                            ? "checkmark.circle.fill"
-                            : "checkmark.circle"
-                    )
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(
-                        isAnnualSavingsGoalLockActive ? Color.white : Color.secondary
-                    )
-                    .frame(width: annualSavingsLockButtonWidth, height: 32)
-                    .background {
-                        Capsule(style: .continuous)
-                            .fill(
-                                isAnnualSavingsGoalLockActive
-                                    ? Color.blue
-                                    : Color.secondary.opacity(0.15)
-                            )
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(isAnnualSavingsGoalLockActive)
-                .animation(.spring(), value: isAnnualSavingsGoalLockActive)
-                .accessibilityLabel(
-                    isAnnualSavingsGoalLockActive
-                        ? "Annual savings goal locked"
-                        : "Lock annual savings goal"
-                )
+                annualSavingsGoalLockButton
             }
         }
-        .padding(16)
-        .liquidGlassCard()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: rowCornerRadius, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        }
         .onChange(of: annualSavingsGoalDraftText) { _, newValue in
             let sanitized = Self.sanitizeDecimalInput(newValue)
             if sanitized != newValue {
@@ -142,6 +128,37 @@ struct AdvancedBudgetTargetsSheet: View {
                 isAnnualSavingsGoalLocked = false
             }
         }
+    }
+
+    private var annualSavingsGoalLockButton: some View {
+        Button(action: commitAnnualSavingsGoal) {
+            Image(
+                systemName: isAnnualSavingsGoalLockActive
+                    ? "checkmark.circle.fill"
+                    : "checkmark.circle"
+            )
+            .font(.body.weight(.semibold))
+            .foregroundStyle(
+                isAnnualSavingsGoalLockActive ? Color.white : Color.secondary
+            )
+            .frame(width: annualSavingsLockButtonWidth, height: 32)
+            .background {
+                Capsule(style: .continuous)
+                    .fill(
+                        isAnnualSavingsGoalLockActive
+                            ? Color.blue
+                            : Color.secondary.opacity(0.15)
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(isAnnualSavingsGoalLockActive)
+        .animation(.spring(), value: isAnnualSavingsGoalLockActive)
+        .accessibilityLabel(
+            isAnnualSavingsGoalLockActive
+                ? "Annual savings goal locked"
+                : "Lock annual savings goal"
+        )
     }
 
     private func targetSection<Rows: View>(
@@ -179,6 +196,7 @@ struct AdvancedBudgetTargetsSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: rowCornerRadius, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
