@@ -11,10 +11,23 @@ struct AdvancedBudgetTargetsSheet: View {
 
     @State private var draftExpenseTargets: [ExpenseCategory: String] = [:]
     @State private var draftIncomeTargets: [RevenueSourceType: String] = [:]
+    @State private var annualSavingsGoalDraftText = ""
+    @State private var isAnnualSavingsGoalLocked = false
+    @FocusState private var isAnnualSavingsGoalFieldFocused: Bool
 
     private let rowCornerRadius: CGFloat = 12
     private let capsuleCornerRadius: CGFloat = 10
     private let capsuleWidth: CGFloat = 130
+    private let annualSavingsLockButtonWidth: CGFloat = 36
+
+    private var parsedAnnualSavingsDraftValue: Double {
+        Self.parseAmount(annualSavingsGoalDraftText)
+    }
+
+    private var isAnnualSavingsGoalLockActive: Bool {
+        isAnnualSavingsGoalLocked
+            && parsedAnnualSavingsDraftValue == userSettings.annualSavingsGoal
+    }
 
     var body: some View {
         NavigationView {
@@ -24,6 +37,8 @@ struct AdvancedBudgetTargetsSheet: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
+                        annualSavingsGoalSectionCard
+
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Advanced Savings Targets")
                                 .font(.headline)
@@ -72,6 +87,60 @@ struct AdvancedBudgetTargetsSheet: View {
                 }
             }
             .onAppear(perform: seedDraftTargets)
+        }
+    }
+
+    private var annualSavingsGoalSectionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Set Annual Savings Goal")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundColor(.primary)
+
+            HStack(spacing: 8) {
+                numericInputCapsule(text: $annualSavingsGoalDraftText)
+                    .focused($isAnnualSavingsGoalFieldFocused)
+
+                Button(action: commitAnnualSavingsGoal) {
+                    Image(
+                        systemName: isAnnualSavingsGoalLockActive
+                            ? "checkmark.circle.fill"
+                            : "checkmark.circle"
+                    )
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(
+                        isAnnualSavingsGoalLockActive ? Color.white : Color.secondary
+                    )
+                    .frame(width: annualSavingsLockButtonWidth, height: 32)
+                    .background {
+                        Capsule(style: .continuous)
+                            .fill(
+                                isAnnualSavingsGoalLockActive
+                                    ? Color.blue
+                                    : Color.secondary.opacity(0.15)
+                            )
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(isAnnualSavingsGoalLockActive)
+                .animation(.spring(), value: isAnnualSavingsGoalLockActive)
+                .accessibilityLabel(
+                    isAnnualSavingsGoalLockActive
+                        ? "Annual savings goal locked"
+                        : "Lock annual savings goal"
+                )
+            }
+        }
+        .padding(16)
+        .liquidGlassCard()
+        .onChange(of: annualSavingsGoalDraftText) { _, newValue in
+            let sanitized = Self.sanitizeDecimalInput(newValue)
+            if sanitized != newValue {
+                annualSavingsGoalDraftText = sanitized
+            }
+            if parsedAnnualSavingsDraftValue != userSettings.annualSavingsGoal {
+                isAnnualSavingsGoalLocked = false
+            }
         }
     }
 
@@ -146,6 +215,8 @@ struct AdvancedBudgetTargetsSheet: View {
     }
 
     private func seedDraftTargets() {
+        syncAnnualSavingsGoalDraftFromSettings()
+
         for category in ExpenseCategory.allCases {
             let stored = userSettings.budgetTarget(for: category)
             draftExpenseTargets[category] = stored > 0 ? Self.displayText(for: stored) : ""
@@ -181,6 +252,21 @@ struct AdvancedBudgetTargetsSheet: View {
                 userSettings.setRevenueBudgetTarget(Self.parseAmount(sanitized), for: source)
             }
         )
+    }
+
+    private func syncAnnualSavingsGoalDraftFromSettings() {
+        let value = userSettings.annualSavingsGoal
+        annualSavingsGoalDraftText = value > 0 ? Self.displayText(for: value) : ""
+        isAnnualSavingsGoalLocked = value > 0
+    }
+
+    private func commitAnnualSavingsGoal() {
+        isAnnualSavingsGoalFieldFocused = false
+        withAnimation(.spring()) {
+            userSettings.annualSavingsGoal = parsedAnnualSavingsDraftValue
+            isAnnualSavingsGoalLocked = true
+        }
+        HapticFeedbackEngine.triggerImpact(.medium, enabled: userSettings.isHapticFeedbackEnabled)
     }
 
     private static func sanitizeDecimalInput(_ input: String) -> String {
