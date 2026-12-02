@@ -1,12 +1,12 @@
 # Opening ABKI in Xcode (from GitHub)
 
-All app sources, the **Xcode project**, **shared scheme**, and **StoreKit** config are on `main` at [github.com/msy79c97zp-cyber/ABKI](https://github.com/msy79c97zp-cyber/ABKI).
+All app sources, the **Xcode project**, **shared scheme**, and **StoreKit** config are on `main` at [github.com/david19jr/abki-app](https://github.com/david19jr/abki-app).
 
 ## Clone inside Xcode
 
 1. **Xcode** → **File** → **Clone Repository…**
-2. URL: `https://github.com/msy79c97zp-cyber/ABKI.git`
-3. Sign in with a GitHub account that has access to the private repo.
+2. URL: `https://github.com/david19jr/abki-app.git`
+3. Sign in with a GitHub account that has access to the repo.
 4. Choose a local folder → **Clone**.
 5. Open **`BudgetKiller.xcodeproj`** (not the workspace unless you add one later).
 6. Scheme: **BudgetKiller** → run on an **iOS 17+** simulator.
@@ -14,8 +14,8 @@ All app sources, the **Xcode project**, **shared scheme**, and **StoreKit** conf
 ## Clone with Terminal, open in Xcode
 
 ```bash
-git clone https://github.com/msy79c97zp-cyber/ABKI.git
-cd ABKI
+git clone https://github.com/david19jr/abki-app.git
+cd abki-app
 open BudgetKiller.xcodeproj
 ```
 
@@ -23,7 +23,7 @@ Use GitHub CLI credentials if prompted:
 
 ```bash
 gh auth login
-git -c credential.helper='!gh auth git-credential' clone https://github.com/msy79c97zp-cyber/ABKI.git
+git -c credential.helper='!gh auth git-credential' clone https://github.com/david19jr/abki-app.git
 ```
 
 ## What is in the repo for Xcode
@@ -42,11 +42,11 @@ User-specific Xcode state (`xcuserdata/`, `*.xcuserstate`) is **gitignored** and
 
 1. Open the project in Xcode on a Mac signed into the **same Apple Developer team** as the app.
 2. **Product** → **Xcode Cloud** → **Create Workflow…** (or manage in App Store Connect).
-3. Select the connected **GitHub** repository **`msy79c97zp-cyber/ABKI`**, branch **`main`**.
+3. Select the connected **GitHub** repository **`david19jr/abki-app`**, branch **`main`**.
 4. Use scheme **BudgetKiller**, platform **iOS**, action **Build** (or **Test**).
 5. The committed `ci_scripts/ci_post_clone.sh` runs automatically after clone.
 
-David must link the GitHub repo in **App Store Connect → Xcode Cloud** the first time; collaborators with Admin access can edit workflows afterward.
+Link the GitHub repo in **App Store Connect → Xcode Cloud** the first time; collaborators with Admin access can edit workflows afterward.
 
 ## Local build check
 

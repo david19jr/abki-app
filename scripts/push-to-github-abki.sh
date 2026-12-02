@@ -16,13 +16,14 @@ if ! "$GH" auth status &>/dev/null; then
   exit 1
 fi
 
-OWNER_REPO="$("$GH" api user --jq .login)/ABKI"
-if ! "$GH" repo view "$OWNER_REPO" &>/dev/null; then
-  "$GH" repo create "$OWNER_REPO" --private --source="$REPO_ROOT" --remote=origin --push
+GITHUB_REPO_SLUG="${GITHUB_REPO_SLUG:-david19jr/abki-app}"
+
+if ! "$GH" repo view "$GITHUB_REPO_SLUG" &>/dev/null; then
+  "$GH" repo create "$GITHUB_REPO_SLUG" --private --source="$REPO_ROOT" --remote=origin --push
 else
   cd "$REPO_ROOT"
-  "$GIT" remote set-url origin "git@github.com:${OWNER_REPO}.git"
-  "$GIT" push -u origin main
+  "$GIT" remote set-url origin "https://github.com/${GITHUB_REPO_SLUG}.git"
+  "$GIT" -c credential.helper= -c credential.helper="!$GH auth git-credential" push -u origin main
 fi
 
-echo "Done: https://github.com/${OWNER_REPO}"
+echo "Done: https://github.com/${GITHUB_REPO_SLUG}"

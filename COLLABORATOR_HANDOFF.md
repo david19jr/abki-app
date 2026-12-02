@@ -15,7 +15,7 @@ This document helps a new engineer clone, build, and continue development on **A
 | **Build number** | 1 (`CURRENT_PROJECT_VERSION`) |
 | **Minimum iOS** | 17.0 |
 | **Stack** | SwiftUI, SwiftData, Charts, LocalAuthentication, StoreKit (`Products.storekit`) |
-| **GitHub remote** | [https://github.com/msy79c97zp-cyber/ABKI](https://github.com/msy79c97zp-cyber/ABKI) (private) |
+| **GitHub remote** | [https://github.com/david19jr/abki-app](https://github.com/david19jr/abki-app) (private) |
 | **Default branch** | `main` |
 
 **Naming rule:** Do not rename SwiftData model types, store paths, or `com.david.BudgetKiller` identifiers without an explicit migration plan—on-device data and previews depend on them.
@@ -65,7 +65,7 @@ BudgetKiller/
 
 ### Open and run
 
-1. Clone: `git clone https://github.com/msy79c97zp-cyber/ABKI.git && cd ABKI`
+1. Clone: `git clone https://github.com/david19jr/abki-app.git && cd abki-app`
 2. Open `BudgetKiller.xcodeproj`
 3. Select scheme **BudgetKiller** → iPhone simulator (iOS 17+)
 4. **Product → Run** (⌘R)
@@ -73,7 +73,7 @@ BudgetKiller/
 ### Command-line build (CI-style)
 
 ```bash
-cd /path/to/ABKI
+cd /path/to/abki-app
 xcodebuild -scheme BudgetKiller \
   -destination 'generic/platform=iOS Simulator' \
   build
@@ -154,13 +154,10 @@ Recent `main` commits (newest first)—full log: `git log --oneline`
 | `8bcd97a` | Custom onboarding pagination dots |
 | … | Onboarding glass UI, carousel assets, `hasCompletedOnboarding`, etc. |
 
-### Repository / tooling steps (Dec 2025)
+### Repository / tooling
 
-1. Created GitHub repo **`msy79c97zp-cyber/ABKI`** (private)
-2. Pushed full `main` history via **HTTPS** + **GitHub CLI** credential helper
-3. Owner authenticated with `gh auth login` (device flow)
-4. **`origin`** URL: `https://github.com/msy79c97zp-cyber/ABKI.git`  
-   SSH push was failing until the deploy key is registered on GitHub; HTTPS + `gh` works today
+- **Canonical remote:** `https://github.com/david19jr/abki-app.git`
+- Push via **HTTPS** + `gh auth git-credential`, or SSH after keys are on the `david19jr` GitHub account
 
 ---
 
@@ -183,7 +180,7 @@ Recent `main` commits (newest first)—full log: `git log --oneline`
 
 To work on this repo, the owner must grant:
 
-1. **GitHub** — Collaborator access on [msy79c97zp-cyber/ABKI](https://github.com/msy79c97zp-cyber/ABKI) (read/write for code; admin for branch protection)
+1. **GitHub** — Collaborator access on [david19jr/abki-app](https://github.com/david19jr/abki-app) (read/write for code; admin for branch protection)
 2. **Git auth** — One of:
    - `gh auth login` (recommended), then:
      ```bash
@@ -236,8 +233,8 @@ Before changing persistence or bundle IDs, confirm with the repo owner:
 
 - App Store Connect app record and team ID
 - Final App Store URL for in-app “Check for Updates”
-- Whether `ABKI` GitHub org/user naming is final (`msy79c97zp-cyber`)
+- GitHub repo: **`david19jr/abki-app`** (app folder name locally may still be `BudgetKiller` or `abki-app`)
 
 ---
 
-*Last updated: December 2025 — reflects `main` through annual savings relocation, About ABKI, and GitHub publish to `msy79c97zp-cyber/ABKI`.*
+*Last updated: December 2025 — reflects `main` through annual savings relocation, About ABKI, and GitHub publish to `david19jr/abki-app`.*

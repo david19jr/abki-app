@@ -2,7 +2,7 @@
 
 Native iOS wealth-tracking app built with **SwiftUI**, **SwiftData**, and **Charts**. User-facing brand: **ABKI**. Xcode project name and bundle identifiers retain **BudgetKiller** for schema and App Store continuity.
 
-**Repository:** [github.com/msy79c97zp-cyber/ABKI](https://github.com/msy79c97zp-cyber/ABKI)
+**Repository:** [github.com/david19jr/abki-app](https://github.com/david19jr/abki-app)
 
 ## Quick start
 

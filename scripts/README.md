@@ -2,7 +2,7 @@
 
 ## `push-to-github-abki.sh`
 
-Creates `ABKI` on GitHub under the authenticated `gh` user (if missing) and pushes `main`.
+Pushes to **`david19jr/abki-app`** (creates the repo via `gh` if missing).
 
 **Requires:** [GitHub CLI](https://cli.github.com/) (`brew install gh`) and `gh auth login`.
 
