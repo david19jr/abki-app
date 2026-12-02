@@ -7,7 +7,8 @@ Native iOS wealth-tracking app built with **SwiftUI**, **SwiftData**, and **Char
 ## Quick start
 
 1. Read **[COLLABORATOR_HANDOFF.md](COLLABORATOR_HANDOFF.md)** — build steps, architecture, what is done, and what is pending.
-2. Open `BudgetKiller.xcodeproj` in **Xcode 16+** on **macOS**.
+2. To open from GitHub in **Xcode**, see **[docs/XCODE_SETUP.md](docs/XCODE_SETUP.md)**.
+3. Open `BudgetKiller.xcodeproj` in **Xcode 16+** on **macOS**.
 3. Build and run scheme **BudgetKiller** on an iOS **17.0+** Simulator or device.
 
 ```bash

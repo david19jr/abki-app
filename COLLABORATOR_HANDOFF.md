@@ -41,6 +41,8 @@ BudgetKiller/
 ├── BudgetKillerTests/
 ├── BudgetKillerUITests/
 ├── scripts/                    # Maintainer git helpers (optional)
+├── ci_scripts/                 # Xcode Cloud post-clone hook
+├── docs/XCODE_SETUP.md         # Clone & open in Xcode from GitHub
 ├── README.md
 └── COLLABORATOR_HANDOFF.md     # This file
 ```
